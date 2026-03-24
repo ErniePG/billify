@@ -11,6 +11,9 @@ from app.models.Product import Product
 from app.models.Invoice import Invoice
 from app.models.InvoiceItem import InvoiceItem
 from app.models.Payment import Payment
+from app.models.GeneratedReport import GeneratedReport
+from app.models.UserPreference import UserPreference
+from app.models.CompanySetting import CompanySetting
 
 __all__ = [
     'BaseModel',
@@ -21,4 +24,7 @@ __all__ = [
     'Invoice',
     'InvoiceItem',
     'Payment',
+    'GeneratedReport',
+    'UserPreference',
+    'CompanySetting',
 ]

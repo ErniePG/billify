@@ -4,8 +4,7 @@ Clase padre que provee funcionalidad común a todos los modelos.
 Maneja la conexión a Supabase y operaciones CRUD genéricas.
 """
 
-import os
-from supabase import create_client
+from app.core.supabase import get_supabase_client
 
 
 class BaseModel:
@@ -24,11 +23,7 @@ class BaseModel:
 
     def _get_client(self):
         """Crea y retorna el cliente de Supabase."""
-        url = os.getenv("SUPABASE_URL")
-        key = os.getenv("SUPABASE_KEY")
-        if not url or not key:
-            raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
-        return create_client(url, key)
+        return get_supabase_client()
 
     def _table(self):
         """Retorna la referencia a la tabla de este modelo."""

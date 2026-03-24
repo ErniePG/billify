@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/common/ProtectedRoute'
+import { applyUserPreferences, getStoredUserPreferences } from './utils/userPreferences'
 
 // Layouts
 import DashboardLayout from './layouts/DashboardLayout'
@@ -64,6 +65,7 @@ function App() {
   const { initialize } = useAuthStore()
 
   useEffect(() => {
+    applyUserPreferences(getStoredUserPreferences())
     initialize()
   }, [initialize])
 

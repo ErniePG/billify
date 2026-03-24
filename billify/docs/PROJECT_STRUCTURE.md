@@ -7,31 +7,29 @@ Esta base ya tiene una estructura mas clara sin duplicar paginas entre carpetas.
 ```text
 backend/
   app/
-    api/
-      routes/
-        auth.py
-        branches.py
-        companies.py
-        customers.py
-        invoices.py
-        products.py
-        users.py
     core/
       config.py
       extensions.py
       supabase.py
     middleware/
     models/
-    routes/            # wrappers de compatibilidad
+    routes/
+      auth_routes.py
+      branches_routes.py
+      companies_routes.py
+      customers_routes.py
+      invoices_routes.py
+      products_routes.py
+      users_routes.py
     services/
     utils/
 ```
 
 ### Regla sugerida
 
-- Codigo nuevo de API: `app/api/routes/`
-- Configuracion, clientes compartidos y extensiones: `app/core/`
-- `app/routes/` queda solo como compatibilidad
+- Codigo nuevo del backend: `app/routes/`
+- Configuracion, cliente Supabase compartido y extensiones: `app/core/`
+- Ya no hay doble capa de rutas
 
 ## Frontend
 
@@ -70,4 +68,4 @@ frontend/
 ## Compatibilidad
 
 - Los imports viejos importantes del backend siguen funcionando.
-- En frontend se dejo `Clientemodal.jsx` como wrapper hacia `ClienteModal.jsx` para no romper referencias viejas.
+- En frontend la ruta canonica actual para el modal de clientes es `components/clientes/ClienteModal.jsx`.

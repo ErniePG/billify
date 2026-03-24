@@ -16,16 +16,24 @@ const getHeaders = () => ({
 // ============================================================
 
 /**
- * Lista pagos de una empresa con filtros de fecha.
+ * Lista pagos de una empresa con filtros opcionales.
  * @param {number} companyId - company_id (antes empresa_id)
- * @param {object} filters - { date_from, date_to }
+ * @param {object} filters - { invoice_id, customer_id, payment_method, status, date_from, date_to, search }
  */
 export const getPayments = async (companyId, filters = {}) => {
-  let url = `${API_URL}/payments?company_id=${companyId}`
-  if (filters.date_from) url += `&date_from=${filters.date_from}`
-  if (filters.date_to) url += `&date_to=${filters.date_to}`
+  const params = new URLSearchParams()
+  if (companyId) params.set('company_id', companyId)
+  if (filters.invoice_id) params.set('invoice_id', filters.invoice_id)
+  if (filters.customer_id) params.set('customer_id', filters.customer_id)
+  if (filters.payment_method && filters.payment_method !== 'all') {
+    params.set('payment_method', filters.payment_method)
+  }
+  if (filters.status && filters.status !== 'all') params.set('status', filters.status)
+  if (filters.date_from) params.set('date_from', filters.date_from)
+  if (filters.date_to) params.set('date_to', filters.date_to)
+  if (filters.search) params.set('search', filters.search)
 
-  const response = await fetch(url, { headers: getHeaders() })
+  const response = await fetch(`${API_URL}/payments?${params.toString()}`, { headers: getHeaders() })
   return response.json()
 }
 
@@ -57,6 +65,17 @@ export const registerPayment = async (data) => {
  */
 export const getPaymentsByInvoice = async (invoiceId) => {
   const response = await fetch(`${API_URL}/payments?invoice_id=${invoiceId}`, {
+    headers: getHeaders()
+  })
+  return response.json()
+}
+
+/**
+ * Obtiene el detalle de un pago.
+ * @param {number} paymentId
+ */
+export const getPaymentById = async (paymentId) => {
+  const response = await fetch(`${API_URL}/payments/${paymentId}`, {
     headers: getHeaders()
   })
   return response.json()

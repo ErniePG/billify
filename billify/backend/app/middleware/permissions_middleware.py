@@ -1,6 +1,7 @@
 """Authentication and authorization middleware."""
 
 import time
+from datetime import datetime
 from functools import wraps
 from threading import Lock
 
@@ -12,6 +13,73 @@ from app.core.supabase import get_supabase_client, reset_supabase_client
 _TOKEN_CACHE_TTL_SECONDS = 300
 _token_cache = {}
 _token_cache_lock = Lock()
+
+
+def _read_auth_user_value(auth_user, key, default=None):
+    """Read a field from a Supabase auth user object or dict."""
+
+    if isinstance(auth_user, dict):
+        return auth_user.get(key, default)
+    return getattr(auth_user, key, default)
+
+
+def _normalize_profile_value(value):
+    """Normalize metadata values before persisting them."""
+
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+def _build_profile_from_auth_user(auth_user):
+    """Build the minimum public.users payload from auth.users data."""
+
+    metadata = (
+        _read_auth_user_value(auth_user, 'user_metadata')
+        or _read_auth_user_value(auth_user, 'raw_user_meta_data')
+        or {}
+    )
+    created_at = _read_auth_user_value(auth_user, 'created_at') or datetime.utcnow().isoformat()
+
+    profile = {
+        'id': str(_read_auth_user_value(auth_user, 'id')),
+        'email': _normalize_profile_value(_read_auth_user_value(auth_user, 'email')),
+        'first_name': _normalize_profile_value(metadata.get('first_name')),
+        'last_name': _normalize_profile_value(metadata.get('last_name')),
+        'phone': _normalize_profile_value(metadata.get('phone')),
+        'is_active': True,
+    }
+
+    profile['created_at'] = created_at
+    profile['updated_at'] = created_at
+
+    return profile
+
+
+def _ensure_public_user_profile(auth_user):
+    """Create or repair the related public.users profile for an auth user."""
+
+    supabase = get_supabase_client()
+    profile = _build_profile_from_auth_user(auth_user)
+
+    (
+        supabase.table('users')
+        .upsert(profile, on_conflict='id')
+        .execute()
+    )
+
+    user_data = (
+        supabase.table('users')
+        .select('*')
+        .eq('id', profile['id'])
+        .execute()
+    )
+
+    if user_data.data:
+        return user_data.data[0]
+
+    return profile
 
 
 def _normalize_bearer_token():
@@ -56,15 +124,22 @@ def _fetch_user_from_supabase(token):
             if not user_response or not user_response.user:
                 return None
 
+            auth_user = user_response.user
+            auth_user_id = str(_read_auth_user_value(auth_user, 'id'))
+
             user_data = (
                 supabase.table('users')
                 .select('*')
-                .eq('id', user_response.user.id)
+                .eq('id', auth_user_id)
                 .execute()
             )
 
             if not user_data.data:
-                return None
+                try:
+                    return _ensure_public_user_profile(auth_user)
+                except Exception as profile_error:
+                    print(f"[auth] Unable to auto-create user profile: {profile_error}")
+                    return _build_profile_from_auth_user(auth_user)
 
             return user_data.data[0]
         except (httpx.TimeoutException, httpx.TransportError) as error:

@@ -279,14 +279,25 @@ export const facturasApi = {
 // ============================================================
 export const pagosApi = {
   getAll: (companyId, filters = {}) => {
-    let url = `${API_URL}/payments?company_id=${companyId}`
-    if (filters.date_from) url += `&date_from=${filters.date_from}`
-    if (filters.date_to) url += `&date_to=${filters.date_to}`
-    return apiFetch(url, { headers: getHeaders() })
+    const params = new URLSearchParams()
+    if (companyId) params.set('company_id', companyId)
+    if (filters.invoice_id) params.set('invoice_id', filters.invoice_id)
+    if (filters.customer_id) params.set('customer_id', filters.customer_id)
+    if (filters.payment_method && filters.payment_method !== 'all') {
+      params.set('payment_method', filters.payment_method)
+    }
+    if (filters.status && filters.status !== 'all') params.set('status', filters.status)
+    if (filters.date_from) params.set('date_from', filters.date_from)
+    if (filters.date_to) params.set('date_to', filters.date_to)
+    if (filters.search) params.set('search', filters.search)
+    return apiFetch(`${API_URL}/payments?${params.toString()}`, { headers: getHeaders() })
   },
 
   getByInvoice: (invoiceId) =>
     apiFetch(`${API_URL}/payments?invoice_id=${invoiceId}`, { headers: getHeaders() }),
+
+  getById: (id) =>
+    apiFetch(`${API_URL}/payments/${id}`, { headers: getHeaders() }),
 
   create: (data) =>
     apiFetch(`${API_URL}/payments`, {
@@ -300,6 +311,63 @@ export const pagosApi = {
 
   getStats: (companyId) =>
     apiFetch(`${API_URL}/payments/stats?company_id=${companyId}`, { headers: getHeaders() })
+}
+
+// ============================================================
+// REPORTES → /reports
+// ============================================================
+export const reportesApi = {
+  getCatalog: () =>
+    apiFetch(`${API_URL}/reports/catalog`, { headers: getHeaders() }),
+
+  getHistory: (companyId, limit = 12) =>
+    apiFetch(`${API_URL}/reports?company_id=${companyId}&limit=${limit}`, { headers: getHeaders() }),
+
+  getById: (id) =>
+    apiFetch(`${API_URL}/reports/${id}`, { headers: getHeaders() }),
+
+  getStats: (companyId, filters = {}) => {
+    const params = new URLSearchParams()
+    params.set('company_id', companyId)
+    if (filters.date_from) params.set('date_from', filters.date_from)
+    if (filters.date_to) params.set('date_to', filters.date_to)
+    if (filters.customer_id) params.set('customer_id', filters.customer_id)
+    if (filters.branch_id) params.set('branch_id', filters.branch_id)
+    return apiFetch(`${API_URL}/reports/stats?${params.toString()}`, { headers: getHeaders() })
+  },
+
+  generate: (data) =>
+    apiFetch(`${API_URL}/reports/generate`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  downloadUrl: (id, format) => {
+    const params = new URLSearchParams()
+    if (format) params.set('format', format)
+    return `${API_URL}/reports/${id}/download${params.toString() ? `?${params.toString()}` : ''}`
+  }
+}
+
+// ============================================================
+// CONFIGURACIÓN → /settings
+// ============================================================
+export const configuracionApi = {
+  getPreferences: (companyId) => {
+    const params = new URLSearchParams()
+    if (companyId) params.set('company_id', companyId)
+    return apiFetch(`${API_URL}/settings/preferences${params.toString() ? `?${params.toString()}` : ''}`, {
+      headers: getHeaders()
+    })
+  },
+
+  updatePreferences: (data) =>
+    apiFetch(`${API_URL}/settings/preferences`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    })
 }
 
 // ============================================================

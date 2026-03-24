@@ -19,7 +19,7 @@ def create_app(config_name='default'):
 
     CORS(app, origins=app.config['CORS_ORIGINS'], supports_credentials=True)
 
-    from app.api import register_routes
+    from app.routes import register_routes
 
     register_routes(app)
 

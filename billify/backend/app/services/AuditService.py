@@ -5,17 +5,8 @@ Implementa RF-19 del proyecto Billify.
 Trabaja con la tabla invoice_audit (antes auditoria_facturas).
 """
 
-import os
 from datetime import datetime
-from supabase import create_client
-
-
-def get_supabase_client():
-    url = os.getenv("SUPABASE_URL")
-    key = os.getenv("SUPABASE_KEY")
-    if not url or not key:
-        raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
-    return create_client(url, key)
+from app.core.supabase import get_supabase_client
 
 
 class AuditService:

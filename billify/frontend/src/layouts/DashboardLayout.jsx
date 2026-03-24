@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, Link, useNavigate } from 'react-router-dom'
 import { 
   LayoutDashboard, 
@@ -16,9 +16,10 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import toast from 'react-hot-toast'
+import { getStoredUserPreferences } from '../utils/userPreferences'
 
 export default function DashboardLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(() => !getStoredUserPreferences().sidebar_collapsed)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const { user, signOut } = useAuthStore()
   const navigate = useNavigate()
@@ -32,6 +33,16 @@ export default function DashboardLayout() {
       toast.error('Error al cerrar sesión')
     }
   }
+
+  useEffect(() => {
+    const handlePreferenceChange = (event) => {
+      const preferences = event.detail || getStoredUserPreferences()
+      setSidebarOpen(!preferences.sidebar_collapsed)
+    }
+
+    window.addEventListener('billify:user-preferences', handlePreferenceChange)
+    return () => window.removeEventListener('billify:user-preferences', handlePreferenceChange)
+  }, [])
 
   const navigation = [
     { name: 'Dashboard', href: '/app/dashboard', icon: LayoutDashboard },
@@ -50,12 +61,12 @@ export default function DashboardLayout() {
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-dark-DEFAULT border-r-4 border-primary-500 transform transition-transform duration-300 ease-in-out ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        } lg:translate-x-0`}
+        }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo */}
           <div className="flex items-center justify-between h-16 px-6 border-b-2 border-primary-500 bg-dark-light">
-            <Link to="/dashboard" className="flex items-center space-x-3">
+            <Link to="/app/dashboard" className="flex items-center space-x-3">
               <div className="w-10 h-10 bg-primary-500 rounded-xl flex items-center justify-center shadow-lg">
                 <span className="text-dark-DEFAULT font-bold text-2xl">B</span>
               </div>
@@ -134,12 +145,12 @@ export default function DashboardLayout() {
       </aside>
 
       {/* Main content */}
-      <div className={`transition-all duration-300 ${sidebarOpen ? 'lg:pl-64' : ''}`}>
+      <div className={`transition-all duration-300 ${sidebarOpen ? 'lg:pl-64' : 'lg:pl-0'}`}>
         {/* Top navbar */}
         <header className="h-16 bg-white border-b-2 border-primary-500 flex items-center justify-between px-6 shadow-sm">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="text-dark-light hover:text-dark-DEFAULT lg:hidden"
+            className="text-dark-light hover:text-dark-DEFAULT"
           >
             <Menu className="h-6 w-6" />
           </button>

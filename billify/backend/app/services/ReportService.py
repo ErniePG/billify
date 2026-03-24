@@ -1,234 +1,1045 @@
 """
-Servicio de Reportes (Report Service)
-Genera reportes de ventas, ingresos y fiscales.
-Implementa RF-16 y RF-17 del proyecto Billify.
-Trabaja con las tablas migradas: invoices, customers, products, payments.
+Official reporting service.
 """
 
-import os
-from datetime import date, datetime
-from supabase import create_client
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from postgrest.exceptions import APIError
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from app.core.supabase import get_supabase_client
+from app.models.GeneratedReport import GeneratedReport
+from app.models.Payment import Payment
+from app.utils.constants import CompanyRoles, InvoiceStatus, PaymentMethods, ReportFormats, ReportTypes
+
+TWO_DECIMALS = Decimal('0.01')
 
 
-def get_supabase_client():
-    url = os.getenv("SUPABASE_URL")
-    key = os.getenv("SUPABASE_KEY")
-    if not url or not key:
-        raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
-    return create_client(url, key)
+def _to_decimal(value: Any) -> Decimal:
+    """
+    Convierte valores numericos a Decimal de forma segura.
+    """
+    return Decimal(str(value or 0))
+
+
+def _quantize(value: Any) -> Decimal:
+    """
+    Normaliza montos monetarios a dos decimales.
+    """
+    return _to_decimal(value).quantize(TWO_DECIMALS, rounding=ROUND_HALF_UP)
+
+
+def _is_missing_relation(error: Exception, relation_name: str) -> bool:
+    """
+    Detecta cuando una tabla aun no existe en Supabase.
+    """
+    message = str(error).lower()
+    return relation_name.lower() in message and ('does not exist' in message or 'relation' in message)
+
+
+@dataclass(slots=True)
+class ReportFilters:
+    """
+    Filtros soportados por los reportes.
+    """
+
+    company_id: int
+    report_type: str
+    format: str
+    date_from: str | None = None
+    date_to: str | None = None
+    customer_id: int | None = None
+    branch_id: int | None = None
+    limit: int = 20
+
+
+class ReportAccessService:
+    """
+    Gestiona validaciones de acceso para el modulo.
+    """
+
+    def __init__(self, supabase: Any) -> None:
+        self.supabase = supabase
+
+    def get_membership(self, user_id: str, company_id: int) -> dict[str, Any] | None:
+        """
+        Retorna la membresia del usuario en una empresa.
+        """
+        result = (
+            self.supabase.table('company_users')
+            .select('id, company_role, is_owner')
+            .eq('user_id', user_id)
+            .eq('company_id', company_id)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def ensure_company_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
+        """
+        Verifica acceso de lectura.
+        """
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self.get_membership(str(user['id']), company_id)
+        if not membership:
+            raise PermissionError('You do not have access to this company')
+
+        return membership
+
+    def ensure_generate_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
+        """
+        Verifica acceso suficiente para generar reportes.
+        """
+        membership = self.ensure_company_access(user, company_id)
+
+        if user.get('is_super_admin'):
+            return membership
+
+        if not membership or membership.get('company_role') not in CompanyRoles.INVOICE_ROLES:
+            raise PermissionError('You do not have permission to generate reports')
+
+        return membership
+
+
+class ReportExportService:
+    """
+    Genera archivos descargables a partir del snapshot del reporte.
+    """
+
+    PDF_PRIMARY = colors.HexColor('#FFD100')
+    PDF_DARK = colors.HexColor('#202020')
+    PDF_BORDER = colors.HexColor('#E5D200')
+    PDF_LIGHT = colors.HexColor('#FFFBEB')
+
+    def export(self, report: dict[str, Any], format_name: str) -> tuple[bytes, str, str]:
+        """
+        Retorna bytes, nombre de archivo y mime type.
+        """
+        if format_name == ReportFormats.PDF:
+            return self._to_pdf(report)
+
+        if format_name in {ReportFormats.CSV, ReportFormats.EXCEL}:
+            return self._to_csv(report)
+
+        if format_name == ReportFormats.TXT:
+            return self._to_txt(report)
+
+        raise ValueError('Unsupported report format')
+
+    def _extract_columns_and_rows(self, report: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+        payload = report.get('payload') or {}
+        columns = payload.get('columns') or []
+        rows = payload.get('rows') or []
+        return columns, rows
+
+    def _value_as_text(self, value: Any) -> str:
+        """
+        Convierte valores a texto plano para exportacion.
+        """
+        if value is None:
+            return ''
+        if isinstance(value, float):
+            return f'{value:.2f}'
+        if isinstance(value, Decimal):
+            return f'{float(value):.2f}'
+        return str(value)
+
+    def _file_basename(self, report: dict[str, Any]) -> str:
+        file_name = report.get('file_name')
+        if file_name:
+            return str(file_name).rsplit('.', 1)[0]
+
+        report_type = report.get('report_type', 'report')
+        created_at = str(report.get('created_at') or datetime.utcnow().strftime('%Y-%m-%d'))
+        safe_date = created_at.split('T')[0]
+        return f'billify_{report_type}_{safe_date}'
+
+    def _to_csv(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
+        """
+        Exporta el snapshot a CSV.
+        """
+        columns, rows = self._extract_columns_and_rows(report)
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow([column['label'] for column in columns])
+
+        for row in rows:
+            writer.writerow([self._value_as_text(row.get(column['key'])) for column in columns])
+
+        return buffer.getvalue().encode('utf-8-sig'), f'{self._file_basename(report)}.csv', 'text/csv; charset=utf-8'
+
+    def _to_txt(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
+        """
+        Exporta el snapshot a texto delimitado.
+        """
+        columns, rows = self._extract_columns_and_rows(report)
+        lines = []
+        lines.append(str(report.get('report_name') or 'Billify Report'))
+        lines.append('=' * 72)
+
+        summary = report.get('summary') or {}
+        for key, value in summary.items():
+            if isinstance(value, list):
+                continue
+            label = str(key).replace('_', ' ').title()
+            lines.append(f'{label}: {self._value_as_text(value)}')
+
+        lines.append('')
+        lines.append('|'.join(column['label'] for column in columns))
+        for row in rows:
+            lines.append('|'.join(self._value_as_text(row.get(column['key'])) for column in columns))
+
+        content = '\n'.join(lines)
+        return content.encode('utf-8'), f'{self._file_basename(report)}.txt', 'text/plain; charset=utf-8'
+
+    def _to_pdf(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
+        """
+        Exporta el snapshot a PDF con un estilo simple y consistente.
+        """
+        columns, rows = self._extract_columns_and_rows(report)
+        buffer = io.BytesIO()
+
+        document = SimpleDocTemplate(
+            buffer,
+            pagesize=letter,
+            leftMargin=0.7 * inch,
+            rightMargin=0.7 * inch,
+            topMargin=0.7 * inch,
+            bottomMargin=0.7 * inch,
+            title=str(report.get('report_name') or 'Billify Report'),
+            author='Billify',
+        )
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'billify-title',
+            parent=styles['Heading1'],
+            fontName='Helvetica-Bold',
+            fontSize=18,
+            textColor=self.PDF_DARK,
+            spaceAfter=8,
+        )
+        meta_style = ParagraphStyle(
+            'billify-meta',
+            parent=styles['BodyText'],
+            fontName='Helvetica',
+            fontSize=9,
+            textColor=colors.HexColor('#555555'),
+            spaceAfter=3,
+        )
+
+        story: list[Any] = [
+            Paragraph(str(report.get('report_name') or 'Billify Report'), title_style),
+            Paragraph(
+                f"Type: {report.get('report_type', 'N/A')} | Format: {report.get('format', 'N/A')}",
+                meta_style,
+            ),
+            Paragraph(
+                f"Generated: {self._value_as_text(report.get('created_at'))}",
+                meta_style,
+            ),
+            Spacer(1, 0.15 * inch),
+        ]
+
+        summary = report.get('summary') or {}
+        if summary:
+            summary_rows = [['Metric', 'Value']]
+            for key, value in summary.items():
+                if isinstance(value, list):
+                    continue
+                summary_rows.append([str(key).replace('_', ' ').title(), self._value_as_text(value)])
+
+            summary_table = Table(summary_rows, colWidths=[2.8 * inch, 2.8 * inch], hAlign='LEFT')
+            summary_table.setStyle(
+                TableStyle(
+                    [
+                        ('BACKGROUND', (0, 0), (-1, 0), self.PDF_PRIMARY),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), self.PDF_DARK),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('GRID', (0, 0), (-1, -1), 0.5, self.PDF_BORDER),
+                        ('BACKGROUND', (0, 1), (-1, -1), self.PDF_LIGHT),
+                        ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 9),
+                        ('PADDING', (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            story.extend([summary_table, Spacer(1, 0.2 * inch)])
+
+        if columns and rows:
+            table_rows = [[column['label'] for column in columns]]
+            for row in rows:
+                table_rows.append([self._value_as_text(row.get(column['key'])) for column in columns])
+
+            column_count = max(len(columns), 1)
+            available_width = 7.0 * inch
+            col_width = available_width / column_count
+            table = Table(table_rows, colWidths=[col_width] * column_count, repeatRows=1)
+            table.setStyle(
+                TableStyle(
+                    [
+                        ('BACKGROUND', (0, 0), (-1, 0), self.PDF_PRIMARY),
+                        ('TEXTCOLOR', (0, 0), (-1, 0), self.PDF_DARK),
+                        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                        ('FONTSIZE', (0, 0), (-1, -1), 8),
+                        ('GRID', (0, 0), (-1, -1), 0.35, self.PDF_BORDER),
+                        ('BACKGROUND', (0, 1), (-1, -1), colors.white),
+                        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, self.PDF_LIGHT]),
+                        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                        ('PADDING', (0, 0), (-1, -1), 5),
+                    ]
+                )
+            )
+            story.append(table)
+
+        document.build(story)
+        buffer.seek(0)
+        return buffer.read(), f'{self._file_basename(report)}.pdf', 'application/pdf'
 
 
 class ReportService:
     """
-    Servicio de generación de reportes.
-    Genera datos para reportes de ventas, ingresos y fiscales.
+    Orquesta el modulo completo de reportes.
     """
 
-    def __init__(self):
+    REPORT_CATALOG = {
+        ReportTypes.SALES: {
+            'label': 'Sales Report',
+            'description': 'Detailed invoice-level sales analysis.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'supports_customer_filter': True,
+            'supports_branch_filter': True,
+        },
+        ReportTypes.INCOME: {
+            'label': 'Income Report',
+            'description': 'Collected payments grouped by period and payment method.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'supports_customer_filter': True,
+            'supports_branch_filter': False,
+        },
+        ReportTypes.CUSTOMERS: {
+            'label': 'Customer Report',
+            'description': 'Sales, collections and pending balances per customer.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'supports_customer_filter': True,
+            'supports_branch_filter': False,
+        },
+        ReportTypes.PRODUCTS: {
+            'label': 'Product Report',
+            'description': 'Revenue, tax and quantity sold by product.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'supports_customer_filter': False,
+            'supports_branch_filter': True,
+        },
+        ReportTypes.TAX: {
+            'label': 'Tax Report',
+            'description': 'Taxable base and ITBIS totals by invoice.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'supports_customer_filter': True,
+            'supports_branch_filter': True,
+        },
+        ReportTypes.REPORT_607: {
+            'label': 'Fiscal 607 Report',
+            'description': 'Fiscal sales extract ready for monthly review.',
+            'formats': [ReportFormats.PDF, ReportFormats.CSV, ReportFormats.TXT],
+            'supports_customer_filter': True,
+            'supports_branch_filter': True,
+        },
+    }
+
+    def __init__(self) -> None:
         self.supabase = get_supabase_client()
+        self.access = ReportAccessService(self.supabase)
+        self.report_model = GeneratedReport()
+        self.payment_model = Payment()
+        self.exporter = ReportExportService()
 
-    def get_sales_report(self, company_id, date_from=None, date_to=None,
-                         customer_id=None, branch_id=None):
+    def _parse_positive_int(self, value: Any, field_name: str) -> int:
         """
-        Reporte de ventas con filtros (RF-16).
-        Usa invoices (antes facturas) con los nuevos nombres de columna.
+        Convierte un valor a entero positivo.
+        """
+        if value in (None, ''):
+            raise ValueError(f'{field_name} is required')
 
-        Returns:
-            dict con facturas y totales del período
+        parsed = int(value)
+        if parsed <= 0:
+            raise ValueError(f'{field_name} must be a positive integer')
+        return parsed
+
+    def _parse_optional_positive_int(self, value: Any, field_name: str) -> int | None:
         """
-        # Construir query sobre invoices (antes facturas)
-        query = self.supabase.table('invoices') \
-            .select('''
-                id, invoice_number, issue_date, due_date,
+        Convierte un entero opcional.
+        """
+        if value in (None, ''):
+            return None
+        return self._parse_positive_int(value, field_name)
+
+    def _parse_date(self, value: Any, field_name: str) -> str | None:
+        """
+        Valida una fecha ISO opcional.
+        """
+        if value in (None, ''):
+            return None
+
+        try:
+            datetime.strptime(str(value), '%Y-%m-%d')
+        except ValueError as error:
+            raise ValueError(f'{field_name} must be in YYYY-MM-DD format') from error
+
+        return str(value)
+
+    def _parse_optional_limit(self, value: Any) -> int:
+        """
+        Normaliza el limite del historial.
+        """
+        if value in (None, ''):
+            return 12
+
+        parsed = int(value)
+        if parsed <= 0:
+            raise ValueError('limit must be greater than zero')
+        return min(parsed, 50)
+
+    def parse_filters(self, raw_data: dict[str, Any], require_report_type: bool = True) -> ReportFilters:
+        """
+        Convierte request args o payload a filtros tipados.
+        """
+        report_type = raw_data.get('report_type') or raw_data.get('type') or ReportTypes.SALES
+        if require_report_type and report_type not in self.REPORT_CATALOG:
+            raise ValueError('Unsupported report_type')
+
+        format_name = raw_data.get('format') or ReportFormats.PDF
+        if format_name not in ReportFormats.ALL:
+            raise ValueError('Unsupported format')
+
+        return ReportFilters(
+            company_id=self._parse_positive_int(raw_data.get('company_id'), 'company_id'),
+            report_type=report_type,
+            format=format_name,
+            date_from=self._parse_date(raw_data.get('date_from'), 'date_from'),
+            date_to=self._parse_date(raw_data.get('date_to'), 'date_to'),
+            customer_id=self._parse_optional_positive_int(raw_data.get('customer_id'), 'customer_id'),
+            branch_id=self._parse_optional_positive_int(raw_data.get('branch_id'), 'branch_id'),
+            limit=self._parse_optional_limit(raw_data.get('limit')),
+        )
+
+    def get_catalog(self) -> list[dict[str, Any]]:
+        """
+        Retorna los tipos de reporte soportados por el modulo.
+        """
+        catalog = []
+        for report_type, config in self.REPORT_CATALOG.items():
+            catalog.append(
+                {
+                    'report_type': report_type,
+                    'label': config['label'],
+                    'description': config['description'],
+                    'formats': config['formats'],
+                    'supports_customer_filter': config['supports_customer_filter'],
+                    'supports_branch_filter': config['supports_branch_filter'],
+                }
+            )
+        return catalog
+
+    def _fetch_invoice_records(self, filters: ReportFilters) -> list[dict[str, Any]]:
+        """
+        Obtiene facturas base para varios reportes.
+        """
+        query = (
+            self.supabase.table('invoices')
+            .select(
+                '''
+                id, company_id, customer_id, branch_id, invoice_number, issue_date, due_date,
                 subtotal, tax_amount, total, discount_amount, status,
-                customers:customer_id(id, name, id_number),
+                customers:customer_id(id, name, id_number, email),
                 branches:branch_id(id, name)
-            ''') \
-            .eq('company_id', company_id) \
-            .neq('status', 'voided')  # status (antes estado)
+                '''
+            )
+            .eq('company_id', filters.company_id)
+            .neq('status', InvoiceStatus.VOIDED)
+        )
 
-        # Filtros opcionales
-        if date_from:
-            query = query.gte('issue_date', date_from)  # issue_date (antes fecha_emision)
-        if date_to:
-            query = query.lte('issue_date', date_to)
-        if customer_id:
-            query = query.eq('customer_id', customer_id)  # customer_id (antes cliente_id)
-        if branch_id:
-            query = query.eq('branch_id', branch_id)  # branch_id (antes sucursal_id)
+        if filters.date_from:
+            query = query.gte('issue_date', filters.date_from)
+        if filters.date_to:
+            query = query.lte('issue_date', filters.date_to)
+        if filters.customer_id:
+            query = query.eq('customer_id', filters.customer_id)
+        if filters.branch_id:
+            query = query.eq('branch_id', filters.branch_id)
 
         result = query.order('issue_date', desc=True).execute()
-        invoices = result.data or []
+        return result.data or []
 
-        # Calcular totales del período
-        total_billed = sum(float(f.get('total', 0)) for f in invoices)
-        total_tax = sum(float(f.get('tax_amount', 0)) for f in invoices)  # tax_amount (antes itbis)
-        total_discount = sum(float(f.get('discount_amount', 0)) for f in invoices)
-
-        return {
-            'invoices': invoices,
-            'summary': {
-                'total_invoices': len(invoices),
-                'total_billed': total_billed,
-                'total_tax': total_tax,
-                'total_discount': total_discount,
-                'period_from': date_from,
-                'period_to': date_to
-            }
-        }
-
-    def get_income_report(self, company_id, date_from=None, date_to=None):
+    def _build_invoice_rows(self, invoices: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
-        Reporte de ingresos por período (RF-17).
-        Incluye totales de ventas, impuestos y montos pendientes.
+        Enriquece facturas con totales cobrados y balance.
         """
-        # Todas las facturas del período
-        query = self.supabase.table('invoices') \
-            .select('id, total, tax_amount, subtotal, status, issue_date') \
-            .eq('company_id', company_id)
+        invoice_ids = [int(invoice['id']) for invoice in invoices]
+        payment_totals = self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids)
 
-        if date_from:
-            query = query.gte('issue_date', date_from)
-        if date_to:
-            query = query.lte('issue_date', date_to)
-
-        result = query.execute()
-        invoices = result.data or []
-
-        # Separar por estado — status (antes estado)
-        active = [f for f in invoices if f['status'] != 'voided']
-        paid = [f for f in invoices if f['status'] == 'pagada']
-        pending = [f for f in invoices if f['status'] in ['pendiente', 'parcial', 'vencida']]
-        voided = [f for f in invoices if f['status'] == 'voided']
-
-        return {
-            'summary': {
-                'total_billed': sum(float(f['total']) for f in active),
-                'total_collected': sum(float(f['total']) for f in paid),
-                'total_pending': sum(float(f['total']) for f in pending),
-                'total_voided': sum(float(f['total']) for f in voided),
-                'total_tax_collected': sum(float(f['tax_amount']) for f in paid),
-                'period_from': date_from,
-                'period_to': date_to
-            },
-            'by_status': {
-                'paid': len(paid),
-                'pending': len(pending),
-                'voided': len(voided)
-            }
-        }
-
-    def get_customer_sales_report(self, company_id, date_from=None, date_to=None):
-        """
-        Reporte de ventas agrupado por cliente.
-        Usa customers (antes clientes), campo name (antes nombre).
-        """
-        query = self.supabase.table('invoices') \
-            .select('''
-                id, total, status,
-                customers:customer_id(id, name, id_number)
-            ''') \
-            .eq('company_id', company_id) \
-            .neq('status', 'voided')
-
-        if date_from:
-            query = query.gte('issue_date', date_from)
-        if date_to:
-            query = query.lte('issue_date', date_to)
-
-        result = query.execute()
-        invoices = result.data or []
-
-        # Agrupar por cliente
-        by_customer = {}
+        rows: list[dict[str, Any]] = []
         for invoice in invoices:
-            customer = invoice.get('customers', {})
-            customer_id = customer.get('id', 'unknown')
-            # name (antes nombre) en customers
-            customer_name = customer.get('name', 'Unknown')
+            invoice_total = _quantize(invoice.get('total'))
+            total_paid = _quantize(payment_totals.get(int(invoice['id']), Decimal('0')))
+            pending_balance = max(invoice_total - total_paid, Decimal('0'))
+            customer = invoice.get('customers') or {}
+            branch = invoice.get('branches') or {}
 
-            if customer_id not in by_customer:
-                by_customer[customer_id] = {
-                    'customer_id': customer_id,
-                    'customer_name': customer_name,
-                    'id_number': customer.get('id_number', ''),
-                    'total_invoices': 0,
-                    'total_billed': 0
+            rows.append(
+                {
+                    'id': int(invoice['id']),
+                    'invoice_number': invoice.get('invoice_number'),
+                    'issue_date': invoice.get('issue_date'),
+                    'due_date': invoice.get('due_date'),
+                    'customer_name': customer.get('name'),
+                    'customer_id_number': customer.get('id_number'),
+                    'branch_name': branch.get('name'),
+                    'status': invoice.get('status'),
+                    'subtotal': float(_quantize(invoice.get('subtotal'))),
+                    'discount_amount': float(_quantize(invoice.get('discount_amount'))),
+                    'tax_amount': float(_quantize(invoice.get('tax_amount'))),
+                    'total': float(invoice_total),
+                    'total_paid': float(total_paid),
+                    'pending_balance': float(pending_balance),
                 }
+            )
 
-            by_customer[customer_id]['total_invoices'] += 1
-            by_customer[customer_id]['total_billed'] += float(invoice['total'])
+        return rows
 
-        # Ordenar por total facturado
-        return sorted(by_customer.values(), key=lambda x: x['total_billed'], reverse=True)
-
-    def get_product_sales_report(self, company_id, date_from=None, date_to=None):
+    def _fetch_payment_rows(self, filters: ReportFilters) -> list[dict[str, Any]]:
         """
-        Reporte de ventas por producto.
-        Usa invoice_items (antes facturas_items) con campos:
-        product_name (antes nombre_producto), quantity (antes cantidad), total.
+        Obtiene pagos aplicados para reportes de ingresos.
         """
-        # Obtener facturas del período
-        query = self.supabase.table('invoices') \
-            .select('id, status, issue_date') \
-            .eq('company_id', company_id) \
-            .neq('status', 'voided')
+        query = (
+            self.supabase.table('payments')
+            .select(
+                '''
+                id, invoice_id, customer_id, amount, payment_method, payment_reference,
+                payment_date, status, created_at,
+                customers:customer_id(id, name, id_number),
+                invoices:invoice_id(id, invoice_number, branch_id, issue_date, due_date)
+                '''
+            )
+            .eq('company_id', filters.company_id)
+            .eq('status', 'applied')
+        )
 
-        if date_from:
-            query = query.gte('issue_date', date_from)
-        if date_to:
-            query = query.lte('issue_date', date_to)
+        if filters.date_from:
+            query = query.gte('payment_date', filters.date_from)
+        if filters.date_to:
+            query = query.lte('payment_date', filters.date_to)
+        if filters.customer_id:
+            query = query.eq('customer_id', filters.customer_id)
 
-        invoices_result = query.execute()
-        if not invoices_result.data:
+        result = query.order('payment_date', desc=True).execute()
+        payments = result.data or []
+
+        if filters.branch_id:
+            payments = [
+                payment
+                for payment in payments
+                if (payment.get('invoices') or {}).get('branch_id') == filters.branch_id
+            ]
+
+        rows: list[dict[str, Any]] = []
+        for payment in payments:
+            customer = payment.get('customers') or {}
+            invoice = payment.get('invoices') or {}
+            amount = _quantize(payment.get('amount'))
+            rows.append(
+                {
+                    'id': int(payment['id']),
+                    'payment_date': payment.get('payment_date'),
+                    'invoice_number': invoice.get('invoice_number'),
+                    'customer_name': customer.get('name'),
+                    'customer_id_number': customer.get('id_number'),
+                    'payment_method': payment.get('payment_method'),
+                    'payment_reference': payment.get('payment_reference'),
+                    'amount': float(amount),
+                }
+            )
+        return rows
+
+    def _fetch_product_rows(self, invoice_ids: list[int]) -> list[dict[str, Any]]:
+        """
+        Obtiene y agrupa items vendidos por producto.
+        """
+        if not invoice_ids:
             return []
 
-        invoice_ids = [f['id'] for f in invoices_result.data]
-
-        # Obtener ítems de esas facturas desde invoice_items
-        items_result = self.supabase.table('invoice_items') \
-            .select('product_id, product_name, product_code, quantity, total') \
-            .in_('invoice_id', invoice_ids) \
+        result = (
+            self.supabase.table('invoice_items')
+            .select(
+                '''
+                product_id, product_code, product_name, quantity, unit_price,
+                subtotal, tax_amount, total, invoice_id
+                '''
+            )
+            .in_('invoice_id', invoice_ids)
             .execute()
+        )
 
-        items = items_result.data or []
+        aggregates: dict[str, dict[str, Any]] = {}
+        for item in result.data or []:
+            product_key = str(item.get('product_id') or item.get('product_code') or item.get('product_name') or 'unknown')
+            aggregate = aggregates.setdefault(
+                product_key,
+                {
+                    'product_id': item.get('product_id'),
+                    'product_code': item.get('product_code'),
+                    'product_name': item.get('product_name') or 'Unnamed Product',
+                    'quantity': Decimal('0'),
+                    'subtotal': Decimal('0'),
+                    'tax_amount': Decimal('0'),
+                    'total': Decimal('0'),
+                },
+            )
+            aggregate['quantity'] += _to_decimal(item.get('quantity'))
+            aggregate['subtotal'] += _to_decimal(item.get('subtotal'))
+            aggregate['tax_amount'] += _to_decimal(item.get('tax_amount'))
+            aggregate['total'] += _to_decimal(item.get('total'))
 
-        # Agrupar por producto
-        by_product = {}
-        for item in items:
-            product_id = item.get('product_id', 'unknown')
-            # product_name (antes nombre_producto)
-            product_name = item.get('product_name', 'Unknown')
-            # product_code (antes codigo_producto)
-            product_code = item.get('product_code', '')
-
-            if product_id not in by_product:
-                by_product[product_id] = {
-                    'product_id': product_id,
-                    'product_name': product_name,
-                    'product_code': product_code,
-                    'total_quantity': 0,    # quantity (antes cantidad)
-                    'total_billed': 0
+        rows = []
+        for aggregate in aggregates.values():
+            rows.append(
+                {
+                    'product_code': aggregate['product_code'],
+                    'product_name': aggregate['product_name'],
+                    'quantity': float(_quantize(aggregate['quantity'])),
+                    'subtotal': float(_quantize(aggregate['subtotal'])),
+                    'tax_amount': float(_quantize(aggregate['tax_amount'])),
+                    'total': float(_quantize(aggregate['total'])),
                 }
+            )
 
-            by_product[product_id]['total_quantity'] += float(item.get('quantity', 0))
-            by_product[product_id]['total_billed'] += float(item.get('total', 0))
+        rows.sort(key=lambda item: item['total'], reverse=True)
+        return rows
 
-        return sorted(by_product.values(), key=lambda x: x['total_billed'], reverse=True)
-
-    def save_report(self, company_id, report_type, generated_by, period_start=None,
-                    period_end=None, format_type='pdf', file_url=None):
+    def _build_methods_breakdown(self, payments: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """
-        Guarda registro de reporte generado en generated_reports (antes reportes_generados).
-        Campos migrados: company_id, report_type, period_start, period_end,
-        format, file_url, generated_by.
+        Resume montos por metodo de pago.
         """
-        self.supabase.table('generated_reports').insert({
-            'company_id': company_id,          # company_id (antes empresa_id)
-            'report_type': report_type,        # report_type (antes tipo_reporte)
-            'period_start': period_start,      # period_start (antes periodo_inicio)
-            'period_end': period_end,          # period_end (antes periodo_fin)
-            'format': format_type,             # format (antes formato)
-            'file_url': file_url,              # file_url (antes archivo_url)
-            'generated_by': generated_by      # generated_by (antes generado_por)
-        }).execute()
+        total_amount = sum((_to_decimal(payment.get('amount')) for payment in payments), Decimal('0'))
+        by_method: list[dict[str, Any]] = []
+
+        for method in PaymentMethods.ALL:
+            method_total = sum(
+                (_to_decimal(payment.get('amount')) for payment in payments if payment.get('payment_method') == method),
+                Decimal('0'),
+            )
+            count = sum(1 for payment in payments if payment.get('payment_method') == method)
+
+            if count == 0 and method_total == 0:
+                continue
+
+            percentage = Decimal('0')
+            if total_amount > 0:
+                percentage = (method_total / total_amount) * Decimal('100')
+
+            by_method.append(
+                {
+                    'payment_method': method,
+                    'label': PaymentMethods.LABELS.get(method, method.title()),
+                    'count': count,
+                    'total': float(_quantize(method_total)),
+                    'percentage': float(_quantize(percentage)),
+                }
+            )
+
+        return by_method
+
+    def _build_sales_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el reporte de ventas.
+        """
+        invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        summary = {
+            'total_invoices': len(invoice_rows),
+            'total_billed': float(_quantize(sum((_to_decimal(row['total']) for row in invoice_rows), Decimal('0')))),
+            'total_collected': float(_quantize(sum((_to_decimal(row['total_paid']) for row in invoice_rows), Decimal('0')))),
+            'total_pending': float(_quantize(sum((_to_decimal(row['pending_balance']) for row in invoice_rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in invoice_rows), Decimal('0')))),
+        }
+
+        columns = [
+            {'key': 'invoice_number', 'label': 'Invoice'},
+            {'key': 'issue_date', 'label': 'Issue Date'},
+            {'key': 'customer_name', 'label': 'Customer'},
+            {'key': 'branch_name', 'label': 'Branch'},
+            {'key': 'status', 'label': 'Status'},
+            {'key': 'subtotal', 'label': 'Subtotal'},
+            {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'total', 'label': 'Total'},
+            {'key': 'total_paid', 'label': 'Collected'},
+            {'key': 'pending_balance', 'label': 'Pending'},
+        ]
+        return {'columns': columns, 'rows': invoice_rows, 'summary': summary}
+
+    def _build_income_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el reporte de ingresos cobrados.
+        """
+        payment_rows = self._fetch_payment_rows(filters)
+        total_collected = sum((_to_decimal(row['amount']) for row in payment_rows), Decimal('0'))
+
+        summary = {
+            'total_payments': len(payment_rows),
+            'total_collected': float(_quantize(total_collected)),
+            'average_payment': float(
+                _quantize(total_collected / Decimal(len(payment_rows))) if payment_rows else Decimal('0')
+            ),
+            'methods_breakdown': self._build_methods_breakdown(payment_rows),
+        }
+
+        columns = [
+            {'key': 'payment_date', 'label': 'Payment Date'},
+            {'key': 'invoice_number', 'label': 'Invoice'},
+            {'key': 'customer_name', 'label': 'Customer'},
+            {'key': 'payment_method', 'label': 'Method'},
+            {'key': 'payment_reference', 'label': 'Reference'},
+            {'key': 'amount', 'label': 'Amount'},
+        ]
+        return {'columns': columns, 'rows': payment_rows, 'summary': summary}
+
+    def _build_customer_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el reporte agrupado por cliente.
+        """
+        invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        by_customer: dict[str, dict[str, Any]] = {}
+
+        for row in invoice_rows:
+            customer_key = str(row.get('customer_id_number') or row.get('customer_name') or 'unknown')
+            aggregate = by_customer.setdefault(
+                customer_key,
+                {
+                    'customer_name': row.get('customer_name') or 'Unknown Customer',
+                    'customer_id_number': row.get('customer_id_number'),
+                    'total_invoices': 0,
+                    'total_billed': Decimal('0'),
+                    'total_collected': Decimal('0'),
+                    'pending_balance': Decimal('0'),
+                },
+            )
+            aggregate['total_invoices'] += 1
+            aggregate['total_billed'] += _to_decimal(row.get('total'))
+            aggregate['total_collected'] += _to_decimal(row.get('total_paid'))
+            aggregate['pending_balance'] += _to_decimal(row.get('pending_balance'))
+
+        rows = []
+        for aggregate in by_customer.values():
+            rows.append(
+                {
+                    'customer_name': aggregate['customer_name'],
+                    'customer_id_number': aggregate['customer_id_number'],
+                    'total_invoices': aggregate['total_invoices'],
+                    'total_billed': float(_quantize(aggregate['total_billed'])),
+                    'total_collected': float(_quantize(aggregate['total_collected'])),
+                    'pending_balance': float(_quantize(aggregate['pending_balance'])),
+                }
+            )
+
+        rows.sort(key=lambda item: item['total_billed'], reverse=True)
+        summary = {
+            'total_customers': len(rows),
+            'total_billed': float(_quantize(sum((_to_decimal(row['total_billed']) for row in rows), Decimal('0')))),
+            'total_collected': float(
+                _quantize(sum((_to_decimal(row['total_collected']) for row in rows), Decimal('0')))
+            ),
+            'total_pending': float(
+                _quantize(sum((_to_decimal(row['pending_balance']) for row in rows), Decimal('0')))
+            ),
+        }
+
+        columns = [
+            {'key': 'customer_name', 'label': 'Customer'},
+            {'key': 'customer_id_number', 'label': 'ID Number'},
+            {'key': 'total_invoices', 'label': 'Invoices'},
+            {'key': 'total_billed', 'label': 'Billed'},
+            {'key': 'total_collected', 'label': 'Collected'},
+            {'key': 'pending_balance', 'label': 'Pending'},
+        ]
+        return {'columns': columns, 'rows': rows, 'summary': summary}
+
+    def _build_product_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el reporte por producto.
+        """
+        invoices = self._fetch_invoice_records(filters)
+        invoice_ids = [int(invoice['id']) for invoice in invoices]
+        rows = self._fetch_product_rows(invoice_ids)
+        summary = {
+            'total_products': len(rows),
+            'total_quantity': float(_quantize(sum((_to_decimal(row['quantity']) for row in rows), Decimal('0')))),
+            'total_revenue': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
+        }
+
+        columns = [
+            {'key': 'product_code', 'label': 'Code'},
+            {'key': 'product_name', 'label': 'Product'},
+            {'key': 'quantity', 'label': 'Quantity'},
+            {'key': 'subtotal', 'label': 'Subtotal'},
+            {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'total', 'label': 'Revenue'},
+        ]
+        return {'columns': columns, 'rows': rows, 'summary': summary}
+
+    def _build_tax_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el reporte de ITBIS.
+        """
+        invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        rows = [
+            {
+                'invoice_number': row['invoice_number'],
+                'issue_date': row['issue_date'],
+                'customer_name': row['customer_name'],
+                'subtotal': row['subtotal'],
+                'tax_amount': row['tax_amount'],
+                'total': row['total'],
+            }
+            for row in invoice_rows
+        ]
+
+        summary = {
+            'taxable_base': float(_quantize(sum((_to_decimal(row['subtotal']) for row in rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
+            'gross_total': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
+        }
+
+        columns = [
+            {'key': 'invoice_number', 'label': 'Invoice'},
+            {'key': 'issue_date', 'label': 'Issue Date'},
+            {'key': 'customer_name', 'label': 'Customer'},
+            {'key': 'subtotal', 'label': 'Taxable Base'},
+            {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'total', 'label': 'Total'},
+        ]
+        return {'columns': columns, 'rows': rows, 'summary': summary}
+
+    def _build_607_report(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye una salida fiscal ligera estilo 607.
+        """
+        invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        rows = [
+            {
+                'issue_date': row['issue_date'],
+                'invoice_number': row['invoice_number'],
+                'customer_id_number': row['customer_id_number'],
+                'customer_name': row['customer_name'],
+                'subtotal': row['subtotal'],
+                'tax_amount': row['tax_amount'],
+                'total': row['total'],
+                'status': row['status'],
+            }
+            for row in invoice_rows
+        ]
+
+        summary = {
+            'total_documents': len(rows),
+            'taxable_base': float(_quantize(sum((_to_decimal(row['subtotal']) for row in rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
+            'gross_total': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
+        }
+
+        columns = [
+            {'key': 'issue_date', 'label': 'Issue Date'},
+            {'key': 'invoice_number', 'label': 'Invoice'},
+            {'key': 'customer_id_number', 'label': 'Customer ID'},
+            {'key': 'customer_name', 'label': 'Customer'},
+            {'key': 'subtotal', 'label': 'Subtotal'},
+            {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'total', 'label': 'Total'},
+            {'key': 'status', 'label': 'Status'},
+        ]
+        return {'columns': columns, 'rows': rows, 'summary': summary}
+
+    def _build_report_snapshot(self, filters: ReportFilters) -> dict[str, Any]:
+        """
+        Construye el snapshot completo segun el tipo solicitado.
+        """
+        builders = {
+            ReportTypes.SALES: self._build_sales_report,
+            ReportTypes.INCOME: self._build_income_report,
+            ReportTypes.CUSTOMERS: self._build_customer_report,
+            ReportTypes.PRODUCTS: self._build_product_report,
+            ReportTypes.TAX: self._build_tax_report,
+            ReportTypes.REPORT_607: self._build_607_report,
+        }
+
+        builder = builders.get(filters.report_type)
+        if builder is None:
+            raise ValueError('Unsupported report_type')
+
+        return builder(filters)
+
+    def _build_file_name(self, filters: ReportFilters) -> str:
+        """
+        Genera un nombre base de archivo legible.
+        """
+        today = datetime.utcnow().strftime('%Y%m%d')
+        suffix = filters.report_type.replace(' ', '_')
+        extension = filters.format if filters.format != ReportFormats.EXCEL else 'csv'
+        return f'billify_{suffix}_{today}.{extension}'
+
+    def _store_generated_report(
+        self,
+        user: dict[str, Any],
+        filters: ReportFilters,
+        snapshot: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Persiste el snapshot cuando la tabla existe.
+        """
+        config = self.REPORT_CATALOG[filters.report_type]
+        payload = {
+            'company_id': filters.company_id,
+            'report_type': filters.report_type,
+            'report_name': config['label'],
+            'format': filters.format,
+            'period_start': filters.date_from,
+            'period_end': filters.date_to,
+            'filters': {
+                'customer_id': filters.customer_id,
+                'branch_id': filters.branch_id,
+            },
+            'summary': snapshot['summary'],
+            'payload': {
+                'columns': snapshot['columns'],
+                'rows': snapshot['rows'],
+            },
+            'row_count': len(snapshot['rows']),
+            'status': 'ready',
+            'file_name': self._build_file_name(filters),
+            'generated_by': user['id'],
+        }
+
+        try:
+            created = self.report_model.create_report(payload)
+            if created and created.get('id'):
+                stored = self.report_model.get_by_id_with_relations(int(created['id']))
+                if stored:
+                    return stored
+            return created or {**payload, 'id': None}
+        except APIError as error:
+            if _is_missing_relation(error, 'generated_reports'):
+                return {
+                    **payload,
+                    'id': None,
+                    'created_at': datetime.utcnow().isoformat(),
+                    'persisted': False,
+                }
+            raise
+
+    def list_reports(self, user: dict[str, Any], company_id: int, limit: int = 12) -> list[dict[str, Any]]:
+        """
+        Retorna historial de reportes por empresa.
+        """
+        self.access.ensure_company_access(user, company_id)
+        try:
+            return self.report_model.list_by_company(company_id, limit)
+        except APIError as error:
+            if _is_missing_relation(error, 'generated_reports'):
+                return []
+            raise
+
+    def get_report(self, user: dict[str, Any], report_id: int) -> dict[str, Any]:
+        """
+        Retorna un reporte puntual.
+        """
+        report = self.report_model.get_by_id_with_relations(report_id)
+        if not report:
+            raise ValueError('Report not found')
+
+        self.access.ensure_company_access(user, int(report['company_id']))
+        return report
+
+    def generate_report(self, user: dict[str, Any], raw_data: dict[str, Any] | None) -> dict[str, Any]:
+        """
+        Genera y registra un reporte.
+        """
+        if not raw_data:
+            raise ValueError('Request body is required')
+
+        filters = self.parse_filters(raw_data, require_report_type=True)
+        self.access.ensure_generate_access(user, filters.company_id)
+
+        config = self.REPORT_CATALOG.get(filters.report_type)
+        if not config:
+            raise ValueError('Unsupported report_type')
+        if filters.format not in config['formats']:
+            raise ValueError('This report_type does not support the selected format')
+
+        snapshot = self._build_report_snapshot(filters)
+        report = self._store_generated_report(user, filters, snapshot)
+
+        return {
+            'report': report,
+            'summary': snapshot['summary'],
+            'preview': snapshot['rows'][:12],
+            'columns': snapshot['columns'],
+        }
+
+    def download_report(
+        self,
+        user: dict[str, Any],
+        report_id: int,
+        format_override: str | None = None,
+    ) -> tuple[bytes, str, str]:
+        """
+        Genera un archivo descargable desde un reporte guardado.
+        """
+        report = self.get_report(user, report_id)
+        format_name = format_override or report.get('format') or ReportFormats.PDF
+
+        if format_name not in ReportFormats.ALL:
+            raise ValueError('Unsupported format')
+
+        return self.exporter.export(report, format_name)
+
+    def get_stats(self, user: dict[str, Any], raw_filters: dict[str, Any]) -> dict[str, Any]:
+        """
+        Retorna estadisticas globales del modulo.
+        """
+        filters = self.parse_filters(raw_filters, require_report_type=False)
+        self.access.ensure_company_access(user, filters.company_id)
+
+        invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        payment_rows = self._fetch_payment_rows(filters)
+
+        history = self.list_reports(user, filters.company_id, limit=50)
+        current_month_prefix = datetime.utcnow().strftime('%Y-%m')
+        reports_this_month = sum(
+            1 for report in history if str(report.get('created_at') or '').startswith(current_month_prefix)
+        )
+
+        return {
+            'total_reports_generated': len(history),
+            'reports_this_month': reports_this_month,
+            'sales_total': float(_quantize(sum((_to_decimal(row['total']) for row in invoice_rows), Decimal('0')))),
+            'total_collected': float(
+                _quantize(sum((_to_decimal(row['amount']) for row in payment_rows), Decimal('0')))
+            ),
+            'outstanding_balance': float(
+                _quantize(sum((_to_decimal(row['pending_balance']) for row in invoice_rows), Decimal('0')))
+            ),
+            'tax_total': float(
+                _quantize(sum((_to_decimal(row['tax_amount']) for row in invoice_rows), Decimal('0')))
+            ),
+            'last_generated_at': history[0].get('created_at') if history else None,
+        }

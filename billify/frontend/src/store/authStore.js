@@ -1,119 +1,188 @@
 import { create } from 'zustand'
 import { supabase } from '../config/supabase'
 
+const isAbortError = (error) => error?.name === 'AbortError'
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+
+const normalizeAuthError = (error) => {
+  if (isAbortError(error)) {
+    return new Error('La solicitud fue cancelada antes de completarse.')
+  }
+
+  if (error?.message?.includes('Database error saving new user')) {
+    return new Error(
+      'Supabase no pudo guardar el nuevo usuario. Ejecuta el SQL fix_auth_signup_trigger.sql y vuelve a intentar.'
+    )
+  }
+
+  return error
+}
+
+const fetchCurrentUserProfile = async (token) => {
+  if (!token) return null
+
+  try {
+    const response = await fetch(`${API_URL}/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    })
+
+    const result = await response.json().catch(() => null)
+    if (!response.ok || !result?.success) return null
+
+    return result.data || null
+  } catch (error) {
+    if (!isAbortError(error)) {
+      console.error('Error obteniendo perfil desde backend:', error)
+    }
+    return null
+  }
+}
+
+const resolveUserProfile = async (authUser, session) => {
+  if (!authUser) return null
+
+  try {
+    const { data: userData, error: userError } = await supabase
+      .from('users')
+      .select('*')
+      .eq('id', authUser.id)
+      .single()
+
+    if (!userError && userData) {
+      return { ...authUser, ...userData }
+    }
+  } catch (error) {
+    if (!isAbortError(error)) {
+      console.error('Error obteniendo perfil local:', error)
+    }
+  }
+
+  const token = session?.access_token || localStorage.getItem('token')
+  const backendProfile = await fetchCurrentUserProfile(token)
+  if (backendProfile) {
+    return { ...authUser, ...backendProfile }
+  }
+
+  return authUser
+}
+
 export const useAuthStore = create((set, get) => ({
   user: null,
   session: null,
   loading: true,
 
-  // Inicializar sesión al cargar la app
+  // Inicializar sesion al cargar la app
   initialize: async () => {
     try {
       const { data: { session }, error: sessionError } = await supabase.auth.getSession()
 
-      if (sessionError) console.error('Error obteniendo sesión:', sessionError)
+      if (sessionError && !isAbortError(sessionError)) {
+        console.error('Error obteniendo sesion:', sessionError)
+      }
 
       if (session) {
         localStorage.setItem('token', session.access_token)
-
-        const { data: userData, error: userError } = await supabase
-          .from('users')
-          .select('*')
-          .eq('id', session.user.id)
-          .single()
-
-        if (!userError && userData) {
-          set({ session, user: { ...session.user, ...userData }, loading: false })
-        } else {
-          set({ session, user: session.user, loading: false })
-        }
+        const user = await resolveUserProfile(session.user, session)
+        set({ session, user, loading: false })
       } else {
         set({ loading: false })
         localStorage.removeItem('token')
       }
 
-      // Escuchar cambios de autenticación
-      supabase.auth.onAuthStateChange(async (event, session) => {
-        if (event === 'PASSWORD_RECOVERY') {
-          console.log('🔑 PASSWORD_RECOVERY detectado')
-        }
+      // Escuchar cambios de autenticacion
+      supabase.auth.onAuthStateChange(async (event, nextSession) => {
+        try {
+          if (event === 'PASSWORD_RECOVERY') {
+            console.log('PASSWORD_RECOVERY detectado')
+          }
 
-        if (session) {
-          localStorage.setItem('token', session.access_token)
+          if (nextSession) {
+            localStorage.setItem('token', nextSession.access_token)
+            const user = await resolveUserProfile(nextSession.user, nextSession)
 
-          const { data: userData } = await supabase
-            .from('users')
-            .select('*')
-            .eq('id', session.user.id)
-            .single()
-
-          set({ session, user: userData ? { ...session.user, ...userData } : session.user })
-        } else {
-          set({ session: null, user: null })
-          localStorage.removeItem('token')
+            set({
+              session: nextSession,
+              user,
+            })
+          } else {
+            set({ session: null, user: null })
+            localStorage.removeItem('token')
+          }
+        } catch (error) {
+          if (!isAbortError(error)) {
+            console.error('Error en cambio de autenticacion:', error)
+          }
         }
       })
     } catch (error) {
-      console.error('❌ Error initializing auth:', error)
+      if (!isAbortError(error)) {
+        console.error('Error initializing auth:', error)
+      }
       set({ loading: false })
     }
   },
 
   // Login con Supabase Auth
   signIn: async (email, password) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) throw error
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+      if (error) throw error
 
-    if (data.session) localStorage.setItem('token', data.session.access_token)
+      if (data.session) localStorage.setItem('token', data.session.access_token)
 
-    if (data.user) {
-      const { data: userData } = await supabase
-        .from('users')
-        .select('*')
-        .eq('id', data.user.id)
-        .single()
+      if (data.user) {
+        const user = await resolveUserProfile(data.user, data.session)
 
-      // Actualizar last_login
-      await supabase
-        .from('users')
-        .update({ last_login: new Date().toISOString() })
-        .eq('id', data.user.id)
+        // Actualizar last_login sin bloquear el acceso si falla
+        const { error: lastLoginError } = await supabase
+          .from('users')
+          .update({ last_login: new Date().toISOString() })
+          .eq('id', data.user.id)
 
-      set({
-        session: data.session,
-        user: userData ? { ...data.user, ...userData } : data.user
-      })
+        if (lastLoginError && !isAbortError(lastLoginError)) {
+          console.error('Error actualizando last_login:', lastLoginError)
+        }
+
+        set({
+          session: data.session,
+          user,
+        })
+      }
+
+      return data
+    } catch (error) {
+      throw normalizeAuthError(error)
     }
-
-    return data
   },
 
   // Registro con Supabase Auth
   signUp: async (email, password, metadata = {}) => {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: metadata }
-    })
-    if (error) throw error
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: metadata },
+      })
+      if (error) throw error
 
-    if (data.session) localStorage.setItem('token', data.session.access_token)
+      if (data.session) {
+        localStorage.setItem('token', data.session.access_token)
 
-    if (data.user && metadata) {
-      await supabase
-        .from('users')
-        .update({
-          first_name: metadata.first_name,
-          last_name: metadata.last_name,
-          phone: metadata.phone,
-        })
-        .eq('id', data.user.id)
+        if (data.user) {
+          const user = await resolveUserProfile(data.user, data.session)
+          set({ session: data.session, user })
+        }
+      }
+
+      return data
+    } catch (error) {
+      throw normalizeAuthError(error)
     }
-
-    return data
   },
 
-  // Cerrar sesión
+  // Cerrar sesion
   signOut: async () => {
     const { error } = await supabase.auth.signOut()
     if (error) throw error
@@ -133,7 +202,7 @@ export const useAuthStore = create((set, get) => ({
           first_name: updates.first_name,
           last_name: updates.last_name,
           phone: updates.phone,
-          updated_at: new Date().toISOString()
+          updated_at: new Date().toISOString(),
         })
         .eq('id', currentUser.id)
         .select()
@@ -149,18 +218,18 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
-  // Cambiar contraseña (desde reset link)
+  // Cambiar contrasena desde reset link
   updatePassword: async (newPassword) => {
     try {
       const { data: { session } } = await supabase.auth.getSession()
-      if (!session) throw new Error('No hay sesión activa. El link puede haber expirado.')
+      if (!session) throw new Error('No hay sesion activa. El link puede haber expirado.')
 
       const { data, error } = await supabase.auth.updateUser({ password: newPassword })
       if (error) throw error
 
       return data
     } catch (error) {
-      console.error('❌ Error al actualizar contraseña:', error)
+      console.error('Error al actualizar contrasena:', error)
       throw error
     }
   },
@@ -171,39 +240,37 @@ export const useAuthStore = create((set, get) => ({
       const currentUser = get().user
       if (!currentUser) throw new Error('No hay usuario autenticado')
 
-      const fileExt = file.name.split('.').pop()
-      const fileName = `${Date.now()}.${fileExt}`
-      const filePath = `${currentUser.id}/${fileName}`
+      const token = localStorage.getItem('token')
+      if (!token) throw new Error('No hay sesion activa')
 
-      // Bucket: 'avatars' (no cambia)
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { upsert: true })
+      const formData = new FormData()
+      formData.append('file', file)
 
-      if (uploadError) throw uploadError
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+      const response = await fetch(`${apiUrl}/auth/avatar`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      })
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(filePath)
+      const result = await response.json()
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Error al subir avatar')
+      }
 
-      const { data: userData, error: updateError } = await supabase
-        .from('users')
-        .update({ avatar_url: publicUrl })
-        .eq('id', currentUser.id)
-        .select()
-        .single()
-
-      if (updateError) throw updateError
-
-      set({ user: { ...currentUser, ...userData } })
-      return userData
+      const avatarUrl = result.data?.avatar_url || result.data?.url
+      const updatedUser = { ...currentUser, avatar_url: avatarUrl }
+      set({ user: updatedUser })
+      return updatedUser
     } catch (error) {
       console.error('Error updating avatar:', error)
       throw error
     }
   },
 
-  // Enviar email de recuperación de contraseña
+  // Enviar email de recuperacion de contrasena
   resetPassword: async (email) => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
@@ -214,8 +281,7 @@ export const useAuthStore = create((set, get) => ({
   // Obtener token JWT actual
   getToken: () => localStorage.getItem('token'),
 
-  // Helper: obtener company_id del usuario (nueva columna migrada)
-  // Antes era user.empresa_id, ahora es user.company_id
+  // Helper: obtener company_id del usuario
   getCompanyId: () => {
     const user = get().user
     return user?.company_id || null

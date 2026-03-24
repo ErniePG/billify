@@ -8,16 +8,13 @@ import io
 from decimal import Decimal
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
-from reportlab.lib.units import inch, cm
-from reportlab.lib.colors import HexColor, white, black
+from reportlab.lib.units import inch
+from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.lib.enums import TA_LEFT, TA_RIGHT, TA_CENTER
+from reportlab.lib.enums import TA_RIGHT, TA_CENTER
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    HRFlowable, KeepTogether
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
-from reportlab.graphics.shapes import Drawing, Rect
-from reportlab.graphics import renderPDF
 
 
 # ============================================================
@@ -25,14 +22,10 @@ from reportlab.graphics import renderPDF
 # ============================================================
 COLOR_PRIMARY    = HexColor('#FFD100')   # Amarillo sunflower
 COLOR_DARK       = HexColor('#202020')   # Negro casi puro
-COLOR_DARK_LIGHT = HexColor('#333533')   # Gris oscuro
+COLOR_DARK_LIGHT = HexColor('#555555')   # Gris oscuro
 COLOR_LIGHT_BG   = HexColor('#FFFBEB')   # Fondo amarillo muy claro
 COLOR_BORDER     = HexColor('#E5D200')   # Borde dorado
-COLOR_GREEN      = HexColor('#10B981')   # Pagada
-COLOR_YELLOW     = HexColor('#F59E0B')   # Pendiente
-COLOR_RED        = HexColor('#EF4444')   # Vencida
-COLOR_GRAY       = HexColor('#9CA3AF')   # Anulada
-COLOR_WHITE      = white
+COLOR_GRAY       = HexColor('#9CA3AF')   # Texto secundario
 
 
 # ============================================================
@@ -48,7 +41,6 @@ class InvoicePDFService:
 
     def __init__(self):
         # Configuración de página
-        self.page_width, self.page_height = letter
         self.margin = 0.75 * inch
 
     def generate(self, invoice: dict) -> bytes:
@@ -58,7 +50,6 @@ class InvoicePDFService:
         Args:
             invoice: Diccionario con datos completos de la factura.
                      Incluye relaciones: customers, companies, branches, items.
-
         Returns:
             bytes: Contenido del PDF listo para enviar o descargar.
         """
@@ -78,13 +69,13 @@ class InvoicePDFService:
         # Construir el contenido del PDF
         story = []
         story += self._build_header(invoice)
-        story.append(Spacer(1, 0.3 * inch))
+        story.append(Spacer(1, 0.25 * inch))
         story += self._build_invoice_info(invoice)
         story.append(Spacer(1, 0.2 * inch))
         story += self._build_items_table(invoice)
-        story.append(Spacer(1, 0.2 * inch))
+        story.append(Spacer(1, 0.15 * inch))
         story += self._build_totals(invoice)
-        story.append(Spacer(1, 0.3 * inch))
+        story.append(Spacer(1, 0.2 * inch))
         story += self._build_notes(invoice)
         story += self._build_footer(invoice)
 
@@ -93,210 +84,180 @@ class InvoicePDFService:
         return buffer.read()
 
     # --------------------------------------------------------
-    # SECCIÓN: Encabezado con logo/nombre empresa
+    # SECCIÓN: Encabezado
     # --------------------------------------------------------
 
     def _build_header(self, invoice: dict) -> list:
-        """Construye el encabezado con datos de la empresa y número de factura."""
+        """Construye el encabezado con datos de empresa y número de factura."""
         company = invoice.get('companies', {}) or {}
         invoice_number = invoice.get('invoice_number', 'N/A')
         status = invoice.get('status', 'pendiente')
 
-        # Color del estado
-        status_colors = {
-            'pagada': COLOR_GREEN,
-            'pendiente': COLOR_YELLOW,
-            'vencida': COLOR_RED,
-            'parcial': HexColor('#3B82F6'),
-            'voided': COLOR_GRAY,
-        }
+        # Etiqueta y color del estado
         status_labels = {
-            'pagada': 'PAGADA',
-            'pendiente': 'PENDIENTE',
-            'vencida': 'VENCIDA',
-            'parcial': 'PAGO PARCIAL',
-            'voided': 'ANULADA',
+            'pagada':    ('PAGADA',       '#10B981'),
+            'pendiente': ('PENDIENTE',    '#F59E0B'),
+            'vencida':   ('VENCIDA',      '#EF4444'),
+            'parcial':   ('PAGO PARCIAL', '#3B82F6'),
+            'voided':    ('ANULADA',      '#9CA3AF'),
+            'anulada':   ('ANULADA',      '#9CA3AF'),
         }
-        status_color = status_colors.get(status, COLOR_GRAY)
-        status_label = status_labels.get(status, status.upper())
+        status_label, status_hex = status_labels.get(status, ('PENDIENTE', '#F59E0B'))
 
-        # Tabla del encabezado: empresa izquierda, nro factura derecha
-        company_name = company.get('legal_name', 'Empresa')
-        company_rnc = company.get('rnc', '')
-        company_address = company.get('address', '')
-        company_phone = company.get('phone', '')
-        company_email = company.get('email', '')
-
-        # Columna izquierda: datos de empresa
-        left_content = [
-            Paragraph(
-                f'<font size="18" color="#202020"><b>{company_name}</b></font>',
-                ParagraphStyle('co_name', fontName='Helvetica-Bold')
-            ),
-        ]
-        if company_rnc:
-            left_content.append(
-                Paragraph(f'<font size="9" color="#333533">RNC: {company_rnc}</font>',
-                          ParagraphStyle('co_rnc'))
-            )
-        if company_address:
-            left_content.append(
-                Paragraph(f'<font size="9" color="#333533">{company_address}</font>',
-                          ParagraphStyle('co_addr'))
-            )
-        if company_phone:
-            left_content.append(
-                Paragraph(f'<font size="9" color="#333533">Tel: {company_phone}</font>',
-                          ParagraphStyle('co_phone'))
-            )
-        if company_email:
-            left_content.append(
-                Paragraph(f'<font size="9" color="#333533">{company_email}</font>',
-                          ParagraphStyle('co_email'))
-            )
-
-        # Columna derecha: número de factura y estado
-        right_style = ParagraphStyle(
-            'right_inv',
-            alignment=TA_RIGHT,
-            fontName='Helvetica-Bold'
+        # Estilos
+        company_name_style = ParagraphStyle(
+            'co_name', fontSize=18, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK, spaceAfter=3
         )
-        right_content = [
-            Paragraph(
-                f'<font size="22" color="#FFD100"><b>FACTURA</b></font>',
-                right_style
-            ),
-            Paragraph(
-                f'<font size="14" color="#202020"><b>{invoice_number}</b></font>',
-                right_style
-            ),
-            Spacer(1, 6),
-        ]
-
-        # Badge de estado
-        right_content.append(
-            Paragraph(
-                f'<font size="10" color="{status_color.hexval() if hasattr(status_color, "hexval") else "#202020"}"><b>{status_label}</b></font>',
-                right_style
-            )
+        co_detail_style = ParagraphStyle(
+            'co_detail', fontSize=9, fontName='Helvetica',
+            textColor=COLOR_DARK_LIGHT, spaceAfter=1
+        )
+        invoice_title_style = ParagraphStyle(
+            'inv_title', fontSize=22, fontName='Helvetica-Bold',
+            textColor=COLOR_PRIMARY, alignment=TA_RIGHT
+        )
+        invoice_num_style = ParagraphStyle(
+            'inv_num', fontSize=13, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK, alignment=TA_RIGHT
+        )
+        status_style = ParagraphStyle(
+            'status', fontSize=10, fontName='Helvetica-Bold',
+            textColor=HexColor(status_hex), alignment=TA_RIGHT
         )
 
-        # Tabla principal del header
+        # Columna izquierda — datos empresa
+        left = [Paragraph(company.get('legal_name', 'Empresa'), company_name_style)]
+        if company.get('rnc'):
+            left.append(Paragraph(f"RNC: {company['rnc']}", co_detail_style))
+        if company.get('address'):
+            left.append(Paragraph(company['address'], co_detail_style))
+        if company.get('phone'):
+            left.append(Paragraph(f"Tel: {company['phone']}", co_detail_style))
+        if company.get('email'):
+            left.append(Paragraph(company['email'], co_detail_style))
+
+        # Columna derecha — número de factura y estado
+        right = [
+            Paragraph('FACTURA', invoice_title_style),
+            Paragraph(invoice_number, invoice_num_style),
+            Spacer(1, 4),
+            Paragraph(status_label, status_style),
+        ]
+
         header_table = Table(
-            [[left_content, right_content]],
+            [[left, right]],
             colWidths=[3.8 * inch, 3.0 * inch]
         )
         header_table.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
             ('TOPPADDING', (0, 0), (-1, -1), 0),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
         ]))
 
-        # Línea decorativa amarilla debajo del header
         hr = HRFlowable(
-            width='100%',
-            thickness=4,
-            color=COLOR_PRIMARY,
-            spaceAfter=0
+            width='100%', thickness=4,
+            color=COLOR_PRIMARY, spaceAfter=0, spaceBefore=8
         )
 
-        return [header_table, Spacer(1, 0.15 * inch), hr]
+        return [header_table, hr]
 
     # --------------------------------------------------------
-    # SECCIÓN: Información de factura y cliente
+    # SECCIÓN: Información de cliente y fechas
     # --------------------------------------------------------
 
     def _build_invoice_info(self, invoice: dict) -> list:
         """Construye el bloque con datos del cliente y fechas."""
         customer = invoice.get('customers', {}) or {}
-        branch = invoice.get('branches', {}) or {}
+        branch   = invoice.get('branches', {}) or {}
 
-        # Formatear fechas
         issue_date = self._format_date(invoice.get('issue_date', ''))
-        due_date = self._format_date(invoice.get('due_date', ''))
+        due_date   = self._format_date(invoice.get('due_date', ''))
 
+        # Estilos — con espacio entre líneas explícito
         label_style = ParagraphStyle(
-            'label', fontSize=8, fontName='Helvetica-Bold',
-            textColor=COLOR_DARK_LIGHT
+            'lbl', fontSize=8, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK_LIGHT, spaceAfter=1
         )
         value_style = ParagraphStyle(
-            'value', fontSize=10, fontName='Helvetica',
+            'val', fontSize=10, fontName='Helvetica',
+            textColor=COLOR_DARK, spaceAfter=3
+        )
+        value_bold = ParagraphStyle(
+            'val_bold', fontSize=10, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK, spaceAfter=3
+        )
+        date_label_style = ParagraphStyle(
+            'dlbl', fontSize=8, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK_LIGHT
+        )
+        date_value_style = ParagraphStyle(
+            'dval', fontSize=9, fontName='Helvetica',
             textColor=COLOR_DARK
         )
 
-        # Bloque CLIENTE
-        customer_name = customer.get('name', 'N/A')
-        customer_id = customer.get('id_number', '')
-        customer_id_type = customer.get('id_type', '').upper()
-        customer_email = customer.get('email', '')
-        customer_phone = customer.get('phone', '')
-        customer_address = customer.get('address', '')
-
-        client_data = [
-            [Paragraph('FACTURAR A:', label_style), ''],
-            [Paragraph(f'<b>{customer_name}</b>', value_style), ''],
+        # Bloque cliente — cada dato en su propia celda (sin \n ni concatenación)
+        client_rows = [
+            [Paragraph('FACTURAR A:', label_style)],
+            [Paragraph(customer.get('name', 'N/A'), value_bold)],
         ]
-        if customer_id:
-            client_data.append([
-                Paragraph(f'{customer_id_type}: {customer_id}', value_style), ''
+        if customer.get('id_number'):
+            id_type = customer.get('id_type', '').upper()
+            client_rows.append([
+                Paragraph(f"{id_type}: {customer['id_number']}", value_style)
             ])
-        if customer_address:
-            client_data.append([
-                Paragraph(customer_address, value_style), ''
-            ])
-        if customer_phone:
-            client_data.append([
-                Paragraph(f'Tel: {customer_phone}', value_style), ''
-            ])
-        if customer_email:
-            client_data.append([
-                Paragraph(customer_email, value_style), ''
-            ])
+        if customer.get('address'):
+            client_rows.append([Paragraph(customer['address'], value_style)])
+        if customer.get('phone'):
+            client_rows.append([Paragraph(f"Tel: {customer['phone']}", value_style)])
+        if customer.get('email'):
+            client_rows.append([Paragraph(customer['email'], value_style)])
 
-        # Bloque FECHAS y SUCURSAL
-        dates_data = [
-            [Paragraph('FECHA EMISIÓN:', label_style),
-             Paragraph(issue_date, value_style)],
-            [Paragraph('FECHA VENCIMIENTO:', label_style),
-             Paragraph(due_date, value_style)],
+        client_table = Table(client_rows, colWidths=[3.6 * inch])
+        client_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), COLOR_LIGHT_BG),
+            ('BOX', (0, 0), (-1, -1), 1, COLOR_BORDER),
+            ('LEFTPADDING', (0, 0), (-1, -1), 10),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+        ]))
+
+        # Bloque fechas — cada par en su propia fila
+        date_rows = [
+            [Paragraph('FECHA EMISIÓN:', date_label_style),
+             Paragraph(issue_date, date_value_style)],
+            [Paragraph('FECHA VENCIMIENTO:', date_label_style),
+             Paragraph(due_date, date_value_style)],
         ]
         if branch.get('name'):
-            dates_data.append([
-                Paragraph('SUCURSAL:', label_style),
-                Paragraph(branch['name'], value_style)
+            date_rows.append([
+                Paragraph('SUCURSAL:', date_label_style),
+                Paragraph(branch['name'], date_value_style)
             ])
 
-        client_table = Table(client_data, colWidths=[2.8 * inch, 1.0 * inch])
-        client_table.setStyle(TableStyle([
-            ('TOPPADDING', (0, 0), (-1, -1), 2),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-            ('BACKGROUND', (0, 0), (-1, -1), COLOR_LIGHT_BG),
-            ('BOX', (0, 0), (-1, -1), 1, COLOR_BORDER),
-            ('LEFTPADDING', (0, 0), (-1, -1), 8),
-        ]))
-
-        dates_table = Table(dates_data, colWidths=[1.6 * inch, 1.5 * inch])
+        dates_table = Table(date_rows, colWidths=[1.7 * inch, 1.4 * inch])
         dates_table.setStyle(TableStyle([
-            ('TOPPADDING', (0, 0), (-1, -1), 3),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
             ('BACKGROUND', (0, 0), (-1, -1), COLOR_LIGHT_BG),
             ('BOX', (0, 0), (-1, -1), 1, COLOR_BORDER),
-            ('LEFTPADDING', (0, 0), (-1, -1), 8),
+            ('LEFTPADDING', (0, 0), (-1, -1), 10),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 8),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
         ]))
 
-        # Combinar en una fila
-        info_table = Table(
+        # Envolver en tabla contenedora con espacio entre columnas
+        wrapper = Table(
             [[client_table, '', dates_table]],
-            colWidths=[3.8 * inch, 0.4 * inch, 3.1 * inch]
+            colWidths=[3.6 * inch, 0.5 * inch, 3.1 * inch]
         )
-        info_table.setStyle(TableStyle([
+        wrapper.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('TOPPADDING', (0, 0), (-1, -1), 0),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
         ]))
 
-        return [info_table]
+        return [wrapper]
 
     # --------------------------------------------------------
     # SECCIÓN: Tabla de ítems
@@ -306,100 +267,109 @@ class InvoicePDFService:
         """Construye la tabla de productos/servicios de la factura."""
         items = invoice.get('items', [])
 
-        header_style = ParagraphStyle(
+        # Estilos de encabezado y celdas
+        th_style = ParagraphStyle(
             'th', fontSize=9, fontName='Helvetica-Bold',
             textColor=COLOR_DARK, alignment=TA_CENTER
         )
-        cell_style = ParagraphStyle(
-            'td', fontSize=9, fontName='Helvetica',
-            textColor=COLOR_DARK
+        td_left = ParagraphStyle(
+            'td_l', fontSize=9, fontName='Helvetica',
+            textColor=COLOR_DARK, spaceAfter=0
         )
-        cell_right = ParagraphStyle(
-            'td_right', fontSize=9, fontName='Helvetica',
+        td_desc = ParagraphStyle(
+            'td_desc', fontSize=8, fontName='Helvetica',
+            textColor=COLOR_GRAY, spaceAfter=0
+        )
+        td_right = ParagraphStyle(
+            'td_r', fontSize=9, fontName='Helvetica',
             textColor=COLOR_DARK, alignment=TA_RIGHT
         )
 
-        # Encabezados de la tabla
+        # Encabezados
         table_data = [[
-            Paragraph('DESCRIPCIÓN', header_style),
-            Paragraph('CANT.', header_style),
-            Paragraph('P. UNIT.', header_style),
-            Paragraph('DESC.', header_style),
-            Paragraph('ITBIS', header_style),
-            Paragraph('TOTAL', header_style),
+            Paragraph('DESCRIPCIÓN', th_style),
+            Paragraph('CANT.', th_style),
+            Paragraph('P. UNIT.', th_style),
+            Paragraph('DESC.', th_style),
+            Paragraph('ITBIS', th_style),
+            Paragraph('TOTAL', th_style),
         ]]
 
-        # Filas de ítems
+        # Filas de ítems — nombre y descripción en celdas separadas con Table anidada
         for item in items:
             product_name = item.get('product_name', '')
-            description = item.get('description', '')
-            display_name = product_name
+            description  = item.get('description', '')
+
+            # Nombre y descripción separados con tabla anidada para evitar textos pegados
             if description:
-                display_name = f'{product_name}\n<font size="8" color="#9CA3AF">{description}</font>'
+                name_cell = Table(
+                    [[Paragraph(product_name, td_left)],
+                     [Paragraph(description, td_desc)]],
+                    colWidths=[2.6 * inch]
+                )
+                name_cell.setStyle(TableStyle([
+                    ('TOPPADDING',    (0, 0), (-1, -1), 0),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+                    ('LEFTPADDING',   (0, 0), (-1, -1), 0),
+                    ('RIGHTPADDING',  (0, 0), (-1, -1), 0),
+                ]))
+            else:
+                name_cell = Paragraph(product_name, td_left)
 
-            quantity = float(item.get('quantity', 0))
+            quantity   = float(item.get('quantity', 0))
             unit_price = float(item.get('unit_price', 0))
-            discount = float(item.get('discount_amount', 0))
+            discount   = float(item.get('discount_amount', 0))
             tax_amount = float(item.get('tax_amount', 0))
-            total = float(item.get('total', 0))
+            total      = float(item.get('total', 0))
 
             table_data.append([
-                Paragraph(display_name, cell_style),
-                Paragraph(self._fmt_qty(quantity), cell_right),
-                Paragraph(self._fmt_money(unit_price), cell_right),
-                Paragraph(self._fmt_money(discount) if discount > 0 else '-', cell_right),
-                Paragraph(self._fmt_money(tax_amount) if tax_amount > 0 else '-', cell_right),
-                Paragraph(self._fmt_money(total), cell_right),
+                name_cell,
+                Paragraph(self._fmt_qty(quantity), td_right),
+                Paragraph(self._fmt_money(unit_price), td_right),
+                Paragraph(self._fmt_money(discount) if discount > 0 else '—', td_right),
+                Paragraph(self._fmt_money(tax_amount) if tax_amount > 0 else '—', td_right),
+                Paragraph(self._fmt_money(total), td_right),
             ])
 
-        # Fila vacía si no hay ítems
         if len(table_data) == 1:
-            table_data.append([
-                Paragraph('No hay ítems', cell_style), '', '', '', '', ''
-            ])
+            table_data.append([Paragraph('Sin ítems', td_left), '', '', '', '', ''])
 
-        col_widths = [2.8 * inch, 0.6 * inch, 0.95 * inch, 0.8 * inch, 0.8 * inch, 0.95 * inch]
+        col_widths = [2.65 * inch, 0.55 * inch, 0.95 * inch, 0.85 * inch, 0.80 * inch, 0.90 * inch]
 
         items_table = Table(table_data, colWidths=col_widths, repeatRows=1)
-
-        # Estilos de la tabla
-        style = TableStyle([
+        items_table.setStyle(TableStyle([
             # Encabezado
-            ('BACKGROUND', (0, 0), (-1, 0), COLOR_PRIMARY),
-            ('TEXTCOLOR', (0, 0), (-1, 0), COLOR_DARK),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, 0), 9),
-            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
-            ('TOPPADDING', (0, 0), (-1, 0), 8),
+            ('BACKGROUND',    (0, 0), (-1, 0), COLOR_PRIMARY),
+            ('FONTNAME',      (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE',      (0, 0), (-1, 0), 9),
+            ('ALIGN',         (0, 0), (-1, 0), 'CENTER'),
+            ('TOPPADDING',    (0, 0), (-1, 0), 8),
             ('BOTTOMPADDING', (0, 0), (-1, 0), 8),
-            # Filas de datos
-            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
-            ('FONTSIZE', (0, 1), (-1, -1), 9),
-            ('TOPPADDING', (0, 1), (-1, -1), 6),
-            ('BOTTOMPADDING', (0, 1), (-1, -1), 6),
-            ('ALIGN', (1, 1), (-1, -1), 'RIGHT'),
-            ('ALIGN', (0, 1), (0, -1), 'LEFT'),
-            ('LEFTPADDING', (0, 0), (0, -1), 8),
-            # Líneas divisoras
-            ('LINEBELOW', (0, 0), (-1, 0), 1, COLOR_DARK),
-            ('LINEBELOW', (0, 1), (-1, -1), 0.5, HexColor('#E5E7EB')),
+            # Celdas de datos
+            ('FONTNAME',      (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE',      (0, 1), (-1, -1), 9),
+            ('TOPPADDING',    (0, 1), (-1, -1), 7),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 7),
+            ('LEFTPADDING',   (0, 0), (-1, -1), 8),
+            ('RIGHTPADDING',  (0, 0), (-1, -1), 8),
+            ('ALIGN',         (1, 1), (-1, -1), 'RIGHT'),
+            ('ALIGN',         (0, 1), (0, -1), 'LEFT'),
+            ('VALIGN',        (0, 0), (-1, -1), 'MIDDLE'),
+            # Líneas
+            ('LINEBELOW',     (0, 0), (-1, 0), 1.5, COLOR_DARK),
+            ('LINEBELOW',     (0, 1), (-1, -1), 0.5, HexColor('#E5E7EB')),
             # Filas alternas
             ('ROWBACKGROUNDS', (0, 1), (-1, -1), [white, COLOR_LIGHT_BG]),
-            # Borde exterior
-            ('BOX', (0, 0), (-1, -1), 1, COLOR_BORDER),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ])
-        items_table.setStyle(style)
+            # Borde
+            ('BOX',           (0, 0), (-1, -1), 1, COLOR_BORDER),
+        ]))
 
         title_style = ParagraphStyle(
-            'section_title', fontSize=11, fontName='Helvetica-Bold',
-            textColor=COLOR_DARK, spaceBefore=4, spaceAfter=6
+            'sec_title', fontSize=11, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK, spaceAfter=6
         )
 
-        return [
-            Paragraph('Detalle de Productos y Servicios', title_style),
-            items_table
-        ]
+        return [Paragraph('Detalle de Productos y Servicios', title_style), items_table]
 
     # --------------------------------------------------------
     # SECCIÓN: Totales
@@ -407,85 +377,82 @@ class InvoicePDFService:
 
     def _build_totals(self, invoice: dict) -> list:
         """Construye el bloque de totales alineado a la derecha."""
-        subtotal = float(invoice.get('subtotal', 0))
-        discount = float(invoice.get('discount_amount', 0))
+        subtotal   = float(invoice.get('subtotal', 0))
+        discount   = float(invoice.get('discount_amount', 0))
         tax_amount = float(invoice.get('tax_amount', 0))
-        total = float(invoice.get('total', 0))
+        total      = float(invoice.get('total', 0))
 
-        label_style = ParagraphStyle(
-            'tot_label', fontSize=10, fontName='Helvetica',
+        lbl_style = ParagraphStyle(
+            'tot_lbl', fontSize=10, fontName='Helvetica',
             textColor=COLOR_DARK_LIGHT, alignment=TA_RIGHT
         )
-        value_style = ParagraphStyle(
-            'tot_value', fontSize=10, fontName='Helvetica',
+        val_style = ParagraphStyle(
+            'tot_val', fontSize=10, fontName='Helvetica',
             textColor=COLOR_DARK, alignment=TA_RIGHT
         )
-        total_label_style = ParagraphStyle(
-            'tot_total_label', fontSize=12, fontName='Helvetica-Bold',
+        total_lbl = ParagraphStyle(
+            'tot_total_lbl', fontSize=12, fontName='Helvetica-Bold',
             textColor=COLOR_DARK, alignment=TA_RIGHT
         )
-        total_value_style = ParagraphStyle(
-            'tot_total_value', fontSize=12, fontName='Helvetica-Bold',
+        total_val = ParagraphStyle(
+            'tot_total_val', fontSize=12, fontName='Helvetica-Bold',
             textColor=COLOR_DARK, alignment=TA_RIGHT
         )
 
-        totals_data = [
-            [Paragraph('Subtotal:', label_style),
-             Paragraph(self._fmt_money(subtotal), value_style)],
+        rows = [
+            [Paragraph('Subtotal:', lbl_style),
+             Paragraph(self._fmt_money(subtotal), val_style)],
         ]
 
         if discount > 0:
-            totals_data.append([
-                Paragraph('Descuento:', label_style),
-                Paragraph(f'- {self._fmt_money(discount)}', value_style)
+            rows.append([
+                Paragraph('Descuento:', lbl_style),
+                Paragraph(f'- {self._fmt_money(discount)}', val_style)
             ])
 
-        totals_data.append([
-            Paragraph('ITBIS (18%):', label_style),
-            Paragraph(self._fmt_money(tax_amount), value_style)
+        rows.append([
+            Paragraph('ITBIS (18%):', lbl_style),
+            Paragraph(self._fmt_money(tax_amount), val_style)
         ])
 
-        # Línea separadora antes del total
-        totals_data.append(['', HRFlowable(width='100%', thickness=1, color=COLOR_DARK)])
-
-        totals_data.append([
-            Paragraph('TOTAL:', total_label_style),
-            Paragraph(f'<b>{self._fmt_money(total)}</b>', total_value_style)
+        # Separador
+        rows.append([
+            HRFlowable(width='100%', thickness=1, color=COLOR_DARK),
+            HRFlowable(width='100%', thickness=1, color=COLOR_DARK)
         ])
 
-        totals_table = Table(
-            totals_data,
-            colWidths=[1.5 * inch, 1.6 * inch]
-        )
+        # Fila total con fondo amarillo
+        rows.append([
+            Paragraph('TOTAL:', total_lbl),
+            Paragraph(self._fmt_money(total), total_val)
+        ])
+
+        totals_table = Table(rows, colWidths=[1.6 * inch, 1.6 * inch])
         totals_table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (-1, -1), 'RIGHT'),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-            # Fondo amarillo para la fila del total
-            ('BACKGROUND', (0, -1), (-1, -1), COLOR_PRIMARY),
-            ('ROUNDEDCORNERS', [4, 4, 4, 4]),
-            ('TOPPADDING', (0, -1), (-1, -1), 8),
+            ('TOPPADDING',    (0, 0), (-1, -2), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -2), 4),
+            ('TOPPADDING',    (0, -1), (-1, -1), 8),
             ('BOTTOMPADDING', (0, -1), (-1, -1), 8),
-            ('LEFTPADDING', (0, -1), (-1, -1), 8),
-            ('RIGHTPADDING', (0, -1), (-1, -1), 8),
+            ('LEFTPADDING',   (0, -1), (-1, -1), 8),
+            ('RIGHTPADDING',  (0, -1), (-1, -1), 8),
+            ('BACKGROUND',    (0, -1), (-1, -1), COLOR_PRIMARY),
         ]))
 
-        # Alinear a la derecha usando tabla contenedora
+        # Alinear a la derecha
         wrapper = Table(
             [['', totals_table]],
-            colWidths=[4.2 * inch, 3.1 * inch]
+            colWidths=[4.0 * inch, 3.2 * inch]
         )
         wrapper.setStyle(TableStyle([
-            ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('VALIGN',        (0, 0), (-1, -1), 'TOP'),
+            ('TOPPADDING',    (0, 0), (-1, -1), 0),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
         ]))
 
         return [wrapper]
 
     # --------------------------------------------------------
-    # SECCIÓN: Notas y términos
+    # SECCIÓN: Notas
     # --------------------------------------------------------
 
     def _build_notes(self, invoice: dict) -> list:
@@ -494,23 +461,20 @@ class InvoicePDFService:
         terms = invoice.get('terms', '')
         elements = []
 
-        note_style = ParagraphStyle(
-            'note', fontSize=9, fontName='Helvetica',
-            textColor=COLOR_DARK_LIGHT
+        lbl = ParagraphStyle(
+            'note_lbl', fontSize=9, fontName='Helvetica-Bold', textColor=COLOR_DARK
         )
-        label_style = ParagraphStyle(
-            'note_label', fontSize=9, fontName='Helvetica-Bold',
-            textColor=COLOR_DARK
+        txt = ParagraphStyle(
+            'note_txt', fontSize=9, fontName='Helvetica', textColor=COLOR_DARK_LIGHT
         )
 
         if notes:
-            elements.append(Paragraph('Notas:', label_style))
-            elements.append(Paragraph(notes, note_style))
+            elements.append(Paragraph('Notas:', lbl))
+            elements.append(Paragraph(notes, txt))
             elements.append(Spacer(1, 0.1 * inch))
-
         if terms:
-            elements.append(Paragraph('Términos y Condiciones:', label_style))
-            elements.append(Paragraph(terms, note_style))
+            elements.append(Paragraph('Términos y Condiciones:', lbl))
+            elements.append(Paragraph(terms, txt))
             elements.append(Spacer(1, 0.1 * inch))
 
         return elements
@@ -520,18 +484,15 @@ class InvoicePDFService:
     # --------------------------------------------------------
 
     def _build_footer(self, invoice: dict) -> list:
-        """Construye el pie de página con agradecimiento y marca Billify."""
+        """Construye el pie de página."""
         company = invoice.get('companies', {}) or {}
         company_name = company.get('legal_name', 'la empresa')
+        generated_at = datetime.now().strftime('%d/%m/%Y %H:%M')
 
         hr = HRFlowable(
-            width='100%',
-            thickness=2,
-            color=COLOR_PRIMARY,
-            spaceBefore=8,
-            spaceAfter=8
+            width='100%', thickness=2,
+            color=COLOR_PRIMARY, spaceBefore=10, spaceAfter=8
         )
-
         footer_style = ParagraphStyle(
             'footer', fontSize=9, fontName='Helvetica',
             textColor=COLOR_DARK_LIGHT, alignment=TA_CENTER
@@ -541,17 +502,15 @@ class InvoicePDFService:
             textColor=COLOR_GRAY, alignment=TA_CENTER
         )
 
-        generated_at = datetime.now().strftime('%d/%m/%Y %H:%M')
-
         return [
             hr,
             Paragraph(
                 f'¡Gracias por su preferencia! Para consultas, contacte a {company_name}.',
                 footer_style
             ),
-            Spacer(1, 0.08 * inch),
+            Spacer(1, 0.06 * inch),
             Paragraph(
-                f'Documento generado el {generated_at} · Generado por <b>Billify</b> — Sistema de Facturación',
+                f'Documento generado el {generated_at}  ·  Generado por Billify',
                 brand_style
             ),
         ]
@@ -565,13 +524,11 @@ class InvoicePDFService:
         return f'RD$ {amount:,.2f}'
 
     def _fmt_qty(self, qty: float) -> str:
-        """Formatea una cantidad — entero si no tiene decimales."""
-        if qty == int(qty):
-            return str(int(qty))
-        return f'{qty:.2f}'
+        """Formatea cantidad — entero si no tiene decimales."""
+        return str(int(qty)) if qty == int(qty) else f'{qty:.2f}'
 
     def _format_date(self, date_str: str) -> str:
-        """Convierte fecha ISO a formato DD/MM/YYYY."""
+        """Convierte fecha ISO a DD/MM/YYYY."""
         if not date_str:
             return 'N/A'
         try:

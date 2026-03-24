@@ -4,6 +4,8 @@
  * Usadas en todas las páginas y modales de Billify.
  */
 
+import { getStoredUserPreferences } from './userPreferences'
+
 // ============================================================
 // MONEDA Y NÚMEROS
 // ============================================================
@@ -46,6 +48,10 @@ export const formatDate = (dateString) => {
   if (!dateString) return ''
   try {
     const [year, month, day] = dateString.split('T')[0].split('-')
+    const dateFormat = getStoredUserPreferences().date_format
+
+    if (dateFormat === 'mm/dd/yyyy') return `${month}/${day}/${year}`
+    if (dateFormat === 'yyyy-mm-dd') return `${year}-${month}-${day}`
     return `${day}/${month}/${year}`
   } catch {
     return dateString
@@ -61,7 +67,8 @@ export const formatDateTime = (dateString) => {
   if (!dateString) return ''
   try {
     const date = new Date(dateString)
-    return date.toLocaleDateString('es-DO', {
+    const language = getStoredUserPreferences().language || 'es-DO'
+    return date.toLocaleDateString(language, {
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit'
     })
