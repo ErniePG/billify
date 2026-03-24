@@ -1,0 +1,484 @@
+"""
+Rutas para gestión de Productos/Servicios (Products)
+Refactorizado a inglés — arquitectura POO
+"""
+
+from flask import Blueprint, request, jsonify
+import os
+import uuid
+from supabase import create_client
+from app.middleware.permissions_middleware import token_required
+
+products_bp = Blueprint('products', __name__)
+
+
+# ============================================================
+# MODELO: ProductModel
+# Maneja el acceso a datos de la tabla 'products'
+# ============================================================
+
+class ProductModel:
+    """Modelo para operaciones CRUD sobre la tabla products."""
+
+    def __init__(self):
+        self.supabase = self._get_client()
+
+    def _get_client(self):
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_KEY")
+        if not url or not key:
+            raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
+        return create_client(url, key)
+
+    def get_by_company(self, company_id, search=None, product_type=None, category_id=None):
+        """Retorna productos de una empresa con filtros opcionales."""
+        query = self.supabase.table('products') \
+            .select('*, categories(id, name)') \
+            .eq('company_id', company_id) \
+            .eq('is_active', True)
+
+        if search:
+            query = query.or_(f'code.ilike.%{search}%,name.ilike.%{search}%')
+
+        if product_type:
+            query = query.eq('type', product_type)
+
+        if category_id:
+            query = query.eq('category_id', category_id)
+
+        result = query.order('created_at', desc=True).execute()
+        return result.data or []
+
+    def get_by_id(self, product_id):
+        """Retorna un producto por su ID."""
+        result = self.supabase.table('products') \
+            .select('*, categories(id, name)') \
+            .eq('id', product_id) \
+            .single() \
+            .execute()
+        return result.data
+
+    def code_exists(self, company_id, code):
+        """Verifica si ya existe un producto con ese código en la empresa."""
+        result = self.supabase.table('products') \
+            .select('id') \
+            .eq('company_id', company_id) \
+            .eq('code', code) \
+            .execute()
+        return bool(result.data)
+
+    def create(self, data):
+        """Crea un nuevo producto."""
+        result = self.supabase.table('products') \
+            .insert(data) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def update(self, product_id, data):
+        """Actualiza un producto existente."""
+        allowed = [
+            'name', 'description', 'category_id', 'type',
+            'price', 'cost', 'has_tax', 'tax_rate',
+            'unit_of_measure', 'stock', 'min_stock', 'track_stock',
+            'image_url', 'additional_images', 'is_active'
+        ]
+        update_data = {k: v for k, v in data.items() if k in allowed}
+
+        if not update_data:
+            raise ValueError('No valid fields to update')
+
+        result = self.supabase.table('products') \
+            .update(update_data) \
+            .eq('id', product_id) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def deactivate(self, product_id):
+        """Desactiva un producto (soft delete)."""
+        result = self.supabase.table('products') \
+            .update({'is_active': False}) \
+            .eq('id', product_id) \
+            .execute()
+        return bool(result.data)
+
+    def get_stats(self, company_id):
+        """Retorna estadísticas de productos de una empresa."""
+        result = self.supabase.table('products') \
+            .select('id, price, cost, stock, type') \
+            .eq('company_id', company_id) \
+            .eq('is_active', True) \
+            .execute()
+
+        data = result.data or []
+        total = len(data)
+        services = sum(1 for p in data if p['type'] == 'servicio')
+        physical = total - services
+
+        # Valor total del inventario (precio * stock de productos físicos)
+        inventory_value = sum(
+            p.get('price', 0) * p.get('stock', 0)
+            for p in data if p.get('type') == 'producto'
+        )
+
+        # Productos con stock bajo (menos de 10 unidades)
+        low_stock = sum(
+            1 for p in data
+            if p.get('type') == 'producto' and p.get('stock', 0) < 10
+        )
+
+        return {
+            'total_products': total,
+            'physical_products': physical,
+            'services': services,
+            'inventory_value': float(inventory_value),
+            'low_stock': low_stock
+        }
+
+    def get_all_categories(self):
+        """Retorna todas las categorías activas."""
+        result = self.supabase.table('categories') \
+            .select('*') \
+            .eq('is_active', True) \
+            .order('name') \
+            .execute()
+        return result.data or []
+
+
+# ============================================================
+# SERVICIO: ProductImageService
+# Maneja la subida de imágenes a Supabase Storage
+# ============================================================
+
+class ProductImageService:
+    """Servicio para gestión de imágenes de productos."""
+
+    ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
+    BUCKET_NAME = 'productos'  # Nombre del bucket en Supabase Storage
+
+    def __init__(self):
+        self.supabase = self._get_client()
+
+    def _get_client(self):
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_KEY")
+        return create_client(url, key)
+
+    def validate_file(self, filename):
+        """Valida que la extensión del archivo sea permitida."""
+        if '.' not in filename:
+            return False, 'File has no extension'
+        ext = filename.rsplit('.', 1)[1].lower()
+        if ext not in self.ALLOWED_EXTENSIONS:
+            return False, f'Extension not allowed. Use: {", ".join(self.ALLOWED_EXTENSIONS)}'
+        return True, ext
+
+    def upload(self, file):
+        """
+        Sube una imagen al bucket de productos.
+        Retorna la URL pública del archivo.
+        """
+        is_valid, result = self.validate_file(file.filename)
+        if not is_valid:
+            raise ValueError(result)
+
+        ext = result
+        filename = f"{uuid.uuid4()}.{ext}"
+        file_bytes = file.read()
+
+        self.supabase.storage.from_(self.BUCKET_NAME).upload(
+            filename,
+            file_bytes,
+            {'content-type': file.content_type}
+        )
+
+        public_url = self.supabase.storage \
+            .from_(self.BUCKET_NAME) \
+            .get_public_url(filename)
+
+        return public_url, filename
+
+
+# ============================================================
+# CONTROLADOR: ProductController
+# Lógica de negocio para el módulo de productos
+# ============================================================
+
+class ProductController:
+    """Controlador que orquesta las operaciones del módulo de productos."""
+
+    def __init__(self):
+        self.model = ProductModel()
+        self.image_service = ProductImageService()
+        self.supabase = self._get_client()
+
+    def _get_client(self):
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_KEY")
+        return create_client(url, key)
+
+    def _check_access(self, user_id, company_id):
+        """Verifica que el usuario tenga acceso a la empresa."""
+        result = self.supabase.table('company_users') \
+            .select('id') \
+            .eq('user_id', user_id) \
+            .eq('company_id', company_id) \
+            .execute()
+        return bool(result.data)
+
+    def list_products(self, user, company_id, search=None, product_type=None, category_id=None):
+        """Lista productos de una empresa con verificación de acceso."""
+        if not user.get('is_super_admin'):
+            if not self._check_access(user['id'], company_id):
+                raise PermissionError('You do not have access to this company')
+
+        return self.model.get_by_company(company_id, search, product_type, category_id)
+
+    def get_product(self, user, product_id):
+        """Obtiene un producto verificando acceso."""
+        product = self.model.get_by_id(product_id)
+        if not product:
+            raise ValueError('Product not found')
+
+        if not user.get('is_super_admin'):
+            if not self._check_access(user['id'], product['company_id']):
+                raise PermissionError('You do not have access to this product')
+
+        return product
+
+    def create_product(self, user, data):
+        """Crea un producto con validaciones."""
+        required = ['company_id', 'code', 'name', 'price']
+        for field in required:
+            if field not in data:
+                raise ValueError(f'Required field: {field}')
+
+        company_id = data['company_id']
+
+        if not user.get('is_super_admin'):
+            if not self._check_access(user['id'], company_id):
+                raise PermissionError('You do not have access to this company')
+
+        # Verificar código único en la empresa
+        if self.model.code_exists(company_id, data['code']):
+            raise ValueError('A product with this code already exists')
+
+        product_data = {
+            'company_id': company_id,
+            'code': data['code'],
+            'name': data['name'],
+            'description': data.get('description', ''),
+            'category_id': data.get('category_id'),
+            'type': data.get('type', 'producto'),
+            'price': data['price'],
+            'cost': data.get('cost', 0),
+            'has_tax': data.get('has_tax', True),
+            'tax_rate': data.get('tax_rate', 18.00),
+            'unit_of_measure': data.get('unit_of_measure', 'unidad'),
+            'stock': data.get('stock', 0),
+            'min_stock': data.get('min_stock', 0),
+            'track_stock': data.get('track_stock', False),
+            'image_url': data.get('image_url'),
+            'created_by': user['id']
+        }
+
+        return self.model.create(product_data)
+
+    def update_product(self, user, product_id, data):
+        """Actualiza un producto con validaciones."""
+        product = self.model.get_by_id(product_id)
+        if not product:
+            raise ValueError('Product not found')
+
+        if not user.get('is_super_admin'):
+            if not self._check_access(user['id'], product['company_id']):
+                raise PermissionError('You do not have access to this product')
+
+        return self.model.update(product_id, data)
+
+    def delete_product(self, user, product_id):
+        """Desactiva un producto."""
+        product = self.model.get_by_id(product_id)
+        if not product:
+            raise ValueError('Product not found')
+
+        if not user.get('is_super_admin'):
+            if not self._check_access(user['id'], product['company_id']):
+                raise PermissionError('You do not have access to this product')
+
+        self.model.deactivate(product_id)
+
+    def upload_image(self, file):
+        """Sube una imagen de producto y retorna la URL."""
+        return self.image_service.upload(file)
+
+
+# ============================================================
+# RUTAS HTTP
+# ============================================================
+
+@products_bp.route('/products', methods=['GET'])
+@token_required
+def list_products():
+    """GET /api/products?company_id=X — Lista productos de una empresa."""
+    try:
+        company_id = request.args.get('company_id', type=int)
+        if not company_id:
+            return jsonify({'success': False, 'error': 'company_id is required'}), 400
+
+        controller = ProductController()
+        products = controller.list_products(
+            request.user,
+            company_id,
+            search=request.args.get('search'),
+            product_type=request.args.get('type'),
+            category_id=request.args.get('category_id', type=int)
+        )
+        return jsonify({'success': True, 'data': products}), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except Exception as e:
+        print(f"❌ Error list_products: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products/<int:product_id>', methods=['GET'])
+@token_required
+def get_product(product_id):
+    """GET /api/products/:id — Obtiene un producto específico."""
+    try:
+        controller = ProductController()
+        product = controller.get_product(request.user, product_id)
+        return jsonify({'success': True, 'data': product}), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+    except Exception as e:
+        print(f"❌ Error get_product: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products', methods=['POST'])
+@token_required
+def create_product():
+    """POST /api/products — Crea un nuevo producto."""
+    try:
+        controller = ProductController()
+        data = request.get_json()
+        product = controller.create_product(request.user, data)
+        return jsonify({
+            'success': True,
+            'message': 'Product created successfully',
+            'data': product
+        }), 201
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        status = 409 if 'already exists' in str(e) else 400
+        return jsonify({'success': False, 'error': str(e)}), status
+    except Exception as e:
+        print(f"❌ Error create_product: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products/<int:product_id>', methods=['PUT'])
+@token_required
+def update_product(product_id):
+    """PUT /api/products/:id — Actualiza un producto."""
+    try:
+        controller = ProductController()
+        data = request.get_json()
+        product = controller.update_product(request.user, product_id, data)
+        return jsonify({
+            'success': True,
+            'message': 'Product updated successfully',
+            'data': product
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        print(f"❌ Error update_product: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products/<int:product_id>', methods=['DELETE'])
+@token_required
+def delete_product(product_id):
+    """DELETE /api/products/:id — Desactiva un producto."""
+    try:
+        controller = ProductController()
+        controller.delete_product(request.user, product_id)
+        return jsonify({
+            'success': True,
+            'message': 'Product deactivated successfully'
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+    except Exception as e:
+        print(f"❌ Error delete_product: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products/upload-image', methods=['POST'])
+@token_required
+def upload_image():
+    """POST /api/products/upload-image — Sube imagen de producto."""
+    try:
+        if 'file' not in request.files:
+            return jsonify({'success': False, 'error': 'No file provided'}), 400
+
+        file = request.files['file']
+        if file.filename == '':
+            return jsonify({'success': False, 'error': 'No file selected'}), 400
+
+        controller = ProductController()
+        public_url, filename = controller.upload_image(file)
+
+        return jsonify({
+            'success': True,
+            'message': 'Image uploaded successfully',
+            'data': {'filename': filename, 'url': public_url}
+        }), 200
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        print(f"❌ Error upload_image: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/categories', methods=['GET'])
+@token_required
+def list_categories():
+    """GET /api/categories — Lista todas las categorías activas."""
+    try:
+        model = ProductModel()
+        categories = model.get_all_categories()
+        return jsonify({'success': True, 'data': categories}), 200
+    except Exception as e:
+        print(f"❌ Error list_categories: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/products/stats', methods=['GET'])
+@token_required
+def stats_products():
+    """GET /api/products/stats?company_id=X — Estadísticas de productos."""
+    try:
+        company_id = request.args.get('company_id', type=int)
+        if not company_id:
+            return jsonify({'success': False, 'error': 'company_id is required'}), 400
+
+        model = ProductModel()
+        stats = model.get_stats(company_id)
+        return jsonify({'success': True, 'data': stats}), 200
+    except Exception as e:
+        print(f"❌ Error stats_products: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500

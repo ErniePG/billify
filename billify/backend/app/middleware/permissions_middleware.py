@@ -1,0 +1,312 @@
+"""Authentication and authorization middleware."""
+
+import time
+from functools import wraps
+from threading import Lock
+
+import httpx
+from flask import jsonify, request
+
+from app.core.supabase import get_supabase_client, reset_supabase_client
+
+_TOKEN_CACHE_TTL_SECONDS = 300
+_token_cache = {}
+_token_cache_lock = Lock()
+
+
+def _normalize_bearer_token():
+    auth_header = request.headers.get('Authorization', '').strip()
+    if not auth_header:
+        return None
+
+    if auth_header.lower().startswith('bearer '):
+        return auth_header[7:].strip()
+
+    return auth_header
+
+
+def _get_cached_user(token):
+    now = time.monotonic()
+    with _token_cache_lock:
+        cached = _token_cache.get(token)
+        if not cached:
+            return None
+        if cached['expires_at'] <= now:
+            _token_cache.pop(token, None)
+            return None
+        return dict(cached['user'])
+
+
+def _set_cached_user(token, user):
+    with _token_cache_lock:
+        _token_cache[token] = {
+            'user': dict(user),
+            'expires_at': time.monotonic() + _TOKEN_CACHE_TTL_SECONDS,
+        }
+
+
+def _fetch_user_from_supabase(token):
+    last_error = None
+
+    for attempt in range(2):
+        supabase = get_supabase_client()
+        try:
+            user_response = supabase.auth.get_user(token)
+
+            if not user_response or not user_response.user:
+                return None
+
+            user_data = (
+                supabase.table('users')
+                .select('*')
+                .eq('id', user_response.user.id)
+                .execute()
+            )
+
+            if not user_data.data:
+                return None
+
+            return user_data.data[0]
+        except (httpx.TimeoutException, httpx.TransportError) as error:
+            last_error = error
+            reset_supabase_client()
+            if attempt == 1:
+                raise
+
+    if last_error:
+        raise last_error
+
+    return None
+
+
+def token_required(f):
+    """Validate a Supabase bearer token and attach request.user."""
+
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        token = _normalize_bearer_token()
+        if not token:
+            return jsonify({'error': 'Token is missing'}), 401
+
+        cached_user = _get_cached_user(token)
+        if cached_user:
+            request.user = cached_user
+            return f(*args, **kwargs)
+
+        try:
+            user = _fetch_user_from_supabase(token)
+            if not user:
+                return jsonify({'error': 'Invalid token'}), 401
+
+            _set_cached_user(token, user)
+            request.user = user
+            return f(*args, **kwargs)
+        except (httpx.TimeoutException, httpx.TransportError) as error:
+            print(f"[auth] Supabase verification unavailable: {error}")
+            return jsonify({
+                'error': 'Auth service unavailable',
+                'message': 'Supabase auth verification timed out',
+            }), 503
+        except Exception as error:
+            print(f"❌ Error en token_required: {error}")
+            return jsonify({'error': 'Invalid token', 'message': str(error)}), 401
+
+    return decorated
+
+
+def super_admin_required(f):
+    """Allow access only to the global super admin."""
+
+    @wraps(f)
+    @token_required
+    def decorated(*args, **kwargs):
+        if not request.user.get('is_super_admin'):
+            return jsonify({
+                'error': 'Forbidden',
+                'message': 'Only the Super Administrator can perform this action',
+            }), 403
+
+        return f(*args, **kwargs)
+
+    return decorated
+
+
+def admin_required(f):
+    """Allow access to global admins or the super admin."""
+
+    @wraps(f)
+    @token_required
+    def decorated(*args, **kwargs):
+        supabase = get_supabase_client()
+
+        if request.user.get('is_super_admin'):
+            return f(*args, **kwargs)
+
+        if not request.user.get('rol_id'):
+            return jsonify({
+                'error': 'Forbidden',
+                'message': 'Administrator permissions required',
+            }), 403
+
+        rol_response = (
+            supabase.table('roles')
+            .select('name')
+            .eq('id', request.user['rol_id'])
+            .execute()
+        )
+
+        if not rol_response.data or rol_response.data[0]['name'] != 'admin':
+            return jsonify({
+                'error': 'Forbidden',
+                'message': 'Administrator permissions required',
+            }), 403
+
+        return f(*args, **kwargs)
+
+    return decorated
+
+
+def empresa_admin_required(company_id_param='company_id'):
+    """Check company admin permissions for a specific company."""
+
+    def decorator(f):
+        @wraps(f)
+        @token_required
+        def decorated(*args, **kwargs):
+            supabase = get_supabase_client()
+
+            if request.user.get('is_super_admin'):
+                return f(*args, **kwargs)
+
+            company_id = kwargs.get(company_id_param)
+
+            if not company_id:
+                data = request.get_json(silent=True)
+                company_id = data.get('company_id') if data else None
+
+            if not company_id:
+                return jsonify({
+                    'error': 'Bad Request',
+                    'message': 'company_id is required',
+                }), 400
+
+            try:
+                result = supabase.rpc(
+                    'is_company_admin',
+                    {
+                        'p_user_id': request.user['id'],
+                        'p_company_id': int(company_id),
+                    },
+                ).execute()
+
+                if not result.data:
+                    return jsonify({
+                        'error': 'Forbidden',
+                        'message': 'You do not have admin permissions in this company',
+                    }), 403
+
+                request.company_id = int(company_id)
+                return f(*args, **kwargs)
+            except Exception as error:
+                print(f"❌ Error checking company admin: {error}")
+                return jsonify({
+                    'error': 'Error checking permissions',
+                    'message': str(error),
+                }), 500
+
+        return decorated
+
+    return decorator
+
+
+def company_member_required(company_id_param='company_id'):
+    """Check whether the current user belongs to a company."""
+
+    def decorator(f):
+        @wraps(f)
+        @token_required
+        def decorated(*args, **kwargs):
+            supabase = get_supabase_client()
+
+            if request.user.get('is_super_admin'):
+                return f(*args, **kwargs)
+
+            company_id = kwargs.get(company_id_param)
+
+            if not company_id:
+                data = request.get_json(silent=True)
+                company_id = data.get('company_id') if data else None
+
+            if not company_id:
+                return jsonify({
+                    'error': 'Bad Request',
+                    'message': 'company_id is required',
+                }), 400
+
+            try:
+                result = (
+                    supabase.table('company_users')
+                    .select('company_role')
+                    .eq('user_id', request.user['id'])
+                    .eq('company_id', int(company_id))
+                    .execute()
+                )
+
+                if not result.data:
+                    return jsonify({
+                        'error': 'Forbidden',
+                        'message': 'You are not a member of this company',
+                    }), 403
+
+                request.company_id = int(company_id)
+                request.company_role = result.data[0]['company_role']
+                return f(*args, **kwargs)
+            except Exception as error:
+                print(f"❌ Error checking membership: {error}")
+                return jsonify({
+                    'error': 'Error checking permissions',
+                    'message': str(error),
+                }), 500
+
+        return decorated
+
+    return decorator
+
+
+def get_user_companies(user_id):
+    """Return all companies for a user."""
+
+    try:
+        supabase = get_supabase_client()
+        result = (
+            supabase.table('company_users')
+            .select('company_id, company_role, is_owner, companies(*)')
+            .eq('user_id', user_id)
+            .execute()
+        )
+        return result.data or []
+    except Exception as error:
+        print(f"❌ Error getting user companies: {error}")
+        return []
+
+
+def user_has_role_in_company(user_id, company_id, allowed_roles):
+    """Check whether a user has one of the allowed roles in a company."""
+
+    try:
+        supabase = get_supabase_client()
+        result = (
+            supabase.table('company_users')
+            .select('company_role')
+            .eq('user_id', user_id)
+            .eq('company_id', company_id)
+            .execute()
+        )
+
+        if not result.data:
+            return False
+
+        return result.data[0]['company_role'] in allowed_roles
+    except Exception as error:
+        print(f"❌ Error checking role: {error}")
+        return False
