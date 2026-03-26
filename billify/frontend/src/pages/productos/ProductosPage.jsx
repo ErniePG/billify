@@ -1,13 +1,23 @@
 import { useState, useEffect } from 'react'
-import { 
+import {
   Plus, Search, Package, Edit, Trash2,
   DollarSign, TrendingUp, Tag, Upload,
   X, Loader2, Building2, ChevronDown, Save
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { useAuthStore } from '../../store/authStore'
+import { empresasApi } from '../../hooks/useApi'
+import { formatCurrency } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const buildEmptyForm = (defaultTaxRate = 18) => ({
+  code: '', name: '', description: '', category_id: '',
+  type: 'producto', price: '', cost: '',
+  has_tax: true, tax_rate: defaultTaxRate,
+  unit_of_measure: 'unidad',
+  stock: 0, min_stock: 0, track_stock: false, image_url: ''
+})
 
 export default function ProductosPage() {
   const { user } = useAuthStore()
@@ -24,26 +34,29 @@ export default function ProductosPage() {
   const [uploadingImage, setUploadingImage] = useState(false)
 
   // FormData con los nuevos nombres de columna
-  const emptyForm = {
-    code: '', name: '', description: '', category_id: '',
-    type: 'producto', price: '', cost: '',
-    has_tax: true, tax_rate: 18,
-    unit_of_measure: 'unidad',
-    stock: 0, min_stock: 0, track_stock: false, image_url: ''
-  }
-  const [formData, setFormData] = useState(emptyForm)
+  const { companySettings } = useCompanySettings(empresaSeleccionada)
+  const currency = companySettings.currency
+  const defaultTaxRate = companySettings.tax_rate || 18
+  const [formData, setFormData] = useState(buildEmptyForm())
 
-  useEffect(() => { fetchEmpresas() }, [])
+  useEffect(() => { fetchEmpresas() }, [user])
   useEffect(() => { if (empresaSeleccionada) cargarDatos() }, [empresaSeleccionada])
 
   const fetchEmpresas = async () => {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/companies`, { headers: { 'Authorization': `Bearer ${token}` } })
-      const data = await res.json()
-      if (data.success && data.data) {
-        setEmpresas(data.data)
-        if (data.data.length > 0) setEmpresaSeleccionada(data.data[0].id)
+      const result = await empresasApi.getAll()
+      if (result.success && result.data) {
+        setEmpresas(result.data)
+
+        if (result.data.length > 0) {
+          const defaultCompanyId =
+            result.data.find((empresa) => empresa.id === user?.company_id)?.id ||
+            result.data[0].id
+
+          setEmpresaSeleccionada(defaultCompanyId)
+        } else {
+          setEmpresaSeleccionada(null)
+        }
       }
     } catch { toast.error('Error al cargar empresas') }
   }
@@ -105,7 +118,7 @@ export default function ProductosPage() {
         price: producto.price || '',
         cost: producto.cost || '',
         has_tax: producto.has_tax !== false,
-        tax_rate: producto.tax_rate || 18,
+        tax_rate: producto.tax_rate || defaultTaxRate,
         unit_of_measure: producto.unit_of_measure || 'unidad',
         stock: producto.stock || 0,
         min_stock: producto.min_stock || 0,
@@ -114,12 +127,16 @@ export default function ProductosPage() {
       })
     } else {
       setProductoEditando(null)
-      setFormData(emptyForm)
+      setFormData(buildEmptyForm(defaultTaxRate))
     }
     setIsModalOpen(true)
   }
 
-  const cerrarModal = () => { setIsModalOpen(false); setProductoEditando(null); setFormData(emptyForm) }
+  const cerrarModal = () => {
+    setIsModalOpen(false)
+    setProductoEditando(null)
+    setFormData(buildEmptyForm(defaultTaxRate))
+  }
 
   const onChange = (e) => {
     const { name, value, type, checked } = e.target
@@ -220,32 +237,40 @@ export default function ProductosPage() {
             <h1 className="text-3xl font-bold text-dark-DEFAULT">Productos y Servicios</h1>
             <p className="text-dark-light mt-2">Administra tu catálogo</p>
           </div>
-          <button onClick={() => abrirModal()} className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg">
+          <button
+            onClick={() => abrirModal()}
+            disabled={!empresaSeleccionada}
+            className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+          >
             <Plus className="h-5 w-5" /><span>Nuevo Producto</span>
           </button>
         </div>
       </div>
 
       {/* Selector empresa */}
-      {empresas.length > 1 && (
-        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
-          <div className="relative">
-            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
-            <select value={empresaSeleccionada || ''} onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
-              className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none">
-              {empresas.map(e => <option key={e.id} value={e.id}>{e.legal_name}</option>)}
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
-          </div>
+      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
+        <div className="relative">
+          <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
+          <select
+            value={empresaSeleccionada || ''}
+            onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
+            className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none"
+          >
+            {empresas.length === 0 && <option value="">Cargando empresas...</option>}
+            {empresas.map((empresa) => (
+              <option key={empresa.id} value={empresa.id}>{empresa.legal_name}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
         </div>
-      )}
+      </div>
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total', value: stats.total || 0, color: 'bg-primary-500', icon: Package },
           { label: 'Servicios', value: stats.servicios || 0, color: 'bg-accent-light', icon: Tag },
-          { label: 'Valor Inventario', value: `RD$ ${(stats.valor_total || 0).toLocaleString()}`, color: 'bg-dark-light', icon: DollarSign },
+          { label: 'Valor Inventario', value: formatCurrency(stats.valor_total || 0, currency), color: 'bg-dark-light', icon: DollarSign },
           { label: 'Stock Bajo', value: stats.stock_bajo || 0, color: 'bg-red-500', icon: TrendingUp },
         ].map((s, i) => (
           <div key={i} className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4 flex items-center space-x-4">
@@ -274,13 +299,24 @@ export default function ProductosPage() {
       </div>
 
       {/* Grid de productos */}
-      {isLoading ? (
+      {!empresaSeleccionada ? (
+        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12 text-center">
+          <Building2 className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
+          <p className="text-lg font-semibold text-dark-DEFAULT">Selecciona una empresa para ver o crear productos</p>
+        </div>
+      ) : isLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 text-primary-500 animate-spin" /></div>
       ) : productosFiltrados.length === 0 ? (
         <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12 text-center">
           <Package className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
           <p className="text-dark-light text-lg">No hay productos disponibles</p>
-          <button onClick={() => abrirModal()} className="mt-4 text-primary-600 hover:text-primary-700 font-semibold">Crear primer producto</button>
+          <button
+            onClick={() => abrirModal()}
+            disabled={!empresaSeleccionada}
+            className="mt-4 text-primary-600 hover:text-primary-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Crear primer producto
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -309,7 +345,7 @@ export default function ProductosPage() {
                 <p className="text-xs font-semibold text-dark-light mb-1">Precio</p>
                 <div className="flex items-baseline space-x-2">
                   {/* price en lugar de precio */}
-                  <p className="text-2xl font-bold text-dark-DEFAULT">RD$ {Number(producto.price).toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-dark-DEFAULT">{formatCurrency(producto.price, currency)}</p>
                   {/* has_tax en lugar de itbis */}
                   {producto.has_tax && <span className="text-xs font-semibold text-primary-600">+ITBIS</span>}
                 </div>
@@ -418,14 +454,14 @@ export default function ProductosPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Precio *</label>
+                  <label className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</label>
                   {/* price en lugar de precio */}
                   <input type="number" name="price" value={formData.price} onChange={onChange}
                     step="0.01" min="0" required
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Costo</label>
+                  <label className="block text-sm font-semibold text-dark-light mb-2">Costo ({currency})</label>
                   {/* cost en lugar de costo */}
                   <input type="number" name="cost" value={formData.cost} onChange={onChange}
                     step="0.01" min="0"

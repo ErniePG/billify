@@ -122,6 +122,63 @@ class ReportExportService:
     PDF_DARK = colors.HexColor('#202020')
     PDF_BORDER = colors.HexColor('#E5D200')
     PDF_LIGHT = colors.HexColor('#FFFBEB')
+    REPORT_LABELS = {
+        ReportTypes.SALES: 'Reporte de ventas',
+        ReportTypes.INCOME: 'Reporte de ingresos',
+        ReportTypes.CUSTOMERS: 'Reporte de clientes',
+        ReportTypes.PRODUCTS: 'Reporte de productos',
+        ReportTypes.TAX: 'Reporte de ITBIS',
+        ReportTypes.REPORT_607: 'Reporte fiscal 607',
+    }
+    COLUMN_LABELS = {
+        'invoice_number': 'Factura',
+        'issue_date': 'Fecha de emisión',
+        'due_date': 'Fecha de vencimiento',
+        'customer_name': 'Cliente',
+        'customer_id_number': 'Identificación',
+        'branch_name': 'Sucursal',
+        'status': 'Estado',
+        'subtotal': 'Subtotal',
+        'tax_amount': 'ITBIS',
+        'total': 'Total',
+        'total_paid': 'Cobrado',
+        'pending_balance': 'Pendiente',
+        'payment_date': 'Fecha de pago',
+        'payment_method': 'Método',
+        'payment_reference': 'Referencia',
+        'amount': 'Monto',
+        'product_code': 'Código',
+        'product_name': 'Producto',
+        'quantity': 'Cantidad',
+    }
+    SUMMARY_LABELS = {
+        'total_invoices': 'Total de facturas',
+        'total_billed': 'Total facturado',
+        'total_collected': 'Total cobrado',
+        'total_pending': 'Total pendiente',
+        'total_tax': 'ITBIS total',
+        'total_payments': 'Total de pagos',
+        'average_payment': 'Pago promedio',
+        'methods_breakdown': 'Desglose por método',
+        'total_customers': 'Total de clientes',
+        'pending_balance': 'Balance pendiente',
+        'total_products': 'Total de productos',
+        'total_quantity': 'Cantidad total',
+        'total_revenue': 'Ingresos totales',
+        'taxable_base': 'Base imponible',
+        'gross_total': 'Monto bruto',
+        'total_documents': 'Total de documentos',
+        'count': 'Cantidad',
+        'label': 'Descripción',
+        'percentage': 'Porcentaje',
+        'payment_method': 'Método de pago',
+    }
+    FORMAT_LABELS = {
+        ReportFormats.PDF: 'PDF',
+        ReportFormats.EXCEL: 'Excel (.xlsx)',
+        ReportFormats.CSV: 'CSV',
+        ReportFormats.TXT: 'TXT',
+    }
 
     def export(self, report: dict[str, Any], format_name: str) -> tuple[bytes, str, str]:
         """
@@ -130,7 +187,10 @@ class ReportExportService:
         if format_name == ReportFormats.PDF:
             return self._to_pdf(report)
 
-        if format_name in {ReportFormats.CSV, ReportFormats.EXCEL}:
+        if format_name == ReportFormats.EXCEL:
+            return self._to_excel(report)
+
+        if format_name == ReportFormats.CSV:
             return self._to_csv(report)
 
         if format_name == ReportFormats.TXT:
@@ -166,6 +226,197 @@ class ReportExportService:
         safe_date = created_at.split('T')[0]
         return f'billify_{report_type}_{safe_date}'
 
+    def _display_report_name(self, report: dict[str, Any]) -> str:
+        """
+        Retorna el nombre legible del reporte para archivos de usuario.
+        """
+        report_type = str(report.get('report_type') or '')
+        return self.REPORT_LABELS.get(report_type, str(report.get('report_name') or 'Reporte Billify'))
+
+    def _display_column_labels(self, columns: list[dict[str, str]]) -> list[str]:
+        """
+        Traduce encabezados técnicos a etiquetas en español.
+        """
+        return [self.COLUMN_LABELS.get(column.get('key', ''), column.get('label', '')) for column in columns]
+
+    def _summary_label(self, key: str) -> str:
+        """
+        Traduce claves de resumen a etiquetas legibles.
+        """
+        normalized = str(key)
+        if normalized in self.SUMMARY_LABELS:
+            return self.SUMMARY_LABELS[normalized]
+        return normalized.replace('_', ' ').capitalize()
+
+    def _format_label(self, format_name: str | None) -> str:
+        """
+        Traduce el nombre de formato para mostrarlo al usuario.
+        """
+        return self.FORMAT_LABELS.get(str(format_name or '').lower(), str(format_name or 'N/A').upper())
+
+    def _to_excel(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
+        """
+        Exporta el snapshot a un archivo Excel (.xlsx) con estilo Billify.
+        """
+        try:
+            from openpyxl import Workbook
+            from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+            from openpyxl.utils import get_column_letter
+        except ImportError as error:
+            raise RuntimeError(
+                'La exportación a Excel requiere openpyxl. Instala las dependencias del backend para habilitar .xlsx.'
+            ) from error
+
+        columns, rows = self._extract_columns_and_rows(report)
+        column_labels = self._display_column_labels(columns)
+        summary = report.get('summary') or {}
+        buffer = io.BytesIO()
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Reporte'
+
+        total_columns = max(len(columns), 2)
+        last_column_letter = get_column_letter(total_columns)
+
+        dark_fill = PatternFill(fill_type='solid', fgColor='202020')
+        primary_fill = PatternFill(fill_type='solid', fgColor='FFD100')
+        light_fill = PatternFill(fill_type='solid', fgColor='FFF8D6')
+        white_fill = PatternFill(fill_type='solid', fgColor='FFFFFF')
+        thin_border = Border(
+            left=Side(style='thin', color='D9D9D9'),
+            right=Side(style='thin', color='D9D9D9'),
+            top=Side(style='thin', color='D9D9D9'),
+            bottom=Side(style='thin', color='D9D9D9'),
+        )
+
+        title = self._display_report_name(report)
+        sheet.merge_cells(f'A1:{last_column_letter}1')
+        title_cell = sheet['A1']
+        title_cell.value = title
+        title_cell.fill = dark_fill
+        title_cell.font = Font(bold=True, color='FFD100', size=16)
+        title_cell.alignment = Alignment(horizontal='center', vertical='center')
+
+        sheet.merge_cells(f'A2:{last_column_letter}2')
+        subtitle_cell = sheet['A2']
+        subtitle_cell.value = (
+            f"Tipo: {title}  |  "
+            f"Formato: {self._format_label(report.get('format'))}  |  "
+            f"Generado: {self._value_as_text(report.get('created_at'))}"
+        )
+        subtitle_cell.fill = light_fill
+        subtitle_cell.font = Font(color='202020', italic=True)
+        subtitle_cell.alignment = Alignment(horizontal='center', vertical='center')
+
+        current_row = 4
+        sheet.merge_cells(f'A{current_row}:{last_column_letter}{current_row}')
+        summary_title = sheet[f'A{current_row}']
+        summary_title.value = 'Resumen'
+        summary_title.fill = primary_fill
+        summary_title.font = Font(bold=True, color='202020', size=12)
+        summary_title.alignment = Alignment(horizontal='left', vertical='center')
+        current_row += 1
+
+        summary_entries = [(key, value) for key, value in summary.items() if not isinstance(value, list)]
+        for key, value in summary_entries:
+            label_cell = sheet.cell(row=current_row, column=1, value=self._summary_label(key))
+            value_cell = sheet.cell(row=current_row, column=2, value=self._value_as_text(value))
+            label_cell.font = Font(bold=True, color='202020')
+            label_cell.fill = light_fill
+            value_cell.fill = white_fill
+            label_cell.border = thin_border
+            value_cell.border = thin_border
+            current_row += 1
+
+        list_summaries = [(key, value) for key, value in summary.items() if isinstance(value, list) and value]
+        for key, items in list_summaries:
+            current_row += 1
+            sheet.merge_cells(f'A{current_row}:{last_column_letter}{current_row}')
+            section_title = sheet[f'A{current_row}']
+            section_title.value = self._summary_label(key)
+            section_title.fill = primary_fill
+            section_title.font = Font(bold=True, color='202020')
+            section_title.alignment = Alignment(horizontal='left', vertical='center')
+            current_row += 1
+
+            visible_keys = [
+                item_key for item_key in ('label', 'count', 'total', 'percentage')
+                if any(item_key in item for item in items)
+            ]
+            if not visible_keys:
+                visible_keys = list(items[0].keys())
+
+            for column_index, item_key in enumerate(visible_keys, start=1):
+                header_cell = sheet.cell(row=current_row, column=column_index, value=self._summary_label(item_key))
+                header_cell.fill = light_fill
+                header_cell.font = Font(bold=True, color='202020')
+                header_cell.border = thin_border
+
+            current_row += 1
+            for item in items:
+                for column_index, item_key in enumerate(visible_keys, start=1):
+                    cell = sheet.cell(
+                        row=current_row,
+                        column=column_index,
+                        value=self._value_as_text(item.get(item_key)),
+                    )
+                    cell.border = thin_border
+                    cell.fill = white_fill
+                current_row += 1
+
+        current_row += 1
+        sheet.merge_cells(f'A{current_row}:{last_column_letter}{current_row}')
+        data_title = sheet[f'A{current_row}']
+        data_title.value = 'Detalle del reporte'
+        data_title.fill = primary_fill
+        data_title.font = Font(bold=True, color='202020', size=12)
+        data_title.alignment = Alignment(horizontal='left', vertical='center')
+        current_row += 1
+
+        header_row = current_row
+        for column_index, label in enumerate(column_labels, start=1):
+            header_cell = sheet.cell(row=header_row, column=column_index, value=label)
+            header_cell.fill = primary_fill
+            header_cell.font = Font(bold=True, color='202020')
+            header_cell.alignment = Alignment(horizontal='center', vertical='center')
+            header_cell.border = thin_border
+
+        data_row_start = header_row + 1
+        for row_index, row in enumerate(rows, start=data_row_start):
+            row_fill = light_fill if (row_index - data_row_start) % 2 else white_fill
+            for column_index, column in enumerate(columns, start=1):
+                cell = sheet.cell(
+                    row=row_index,
+                    column=column_index,
+                    value=self._value_as_text(row.get(column['key'])),
+                )
+                cell.fill = row_fill
+                cell.border = thin_border
+                cell.alignment = Alignment(vertical='top')
+
+        sheet.freeze_panes = f'A{data_row_start}'
+        if columns:
+            sheet.auto_filter.ref = (
+                f'A{header_row}:{get_column_letter(len(columns))}'
+                f'{max(data_row_start, data_row_start + len(rows) - 1)}'
+            )
+
+        for column_index in range(1, total_columns + 1):
+            column_letter = get_column_letter(column_index)
+            max_length = 14
+            for cell in sheet[column_letter]:
+                if cell.value is not None:
+                    max_length = max(max_length, len(str(cell.value)))
+            sheet.column_dimensions[column_letter].width = min(max_length + 2, 32)
+
+        workbook.save(buffer)
+        buffer.seek(0)
+        return (
+            buffer.read(),
+            f'{self._file_basename(report)}.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
     def _to_csv(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
         """
         Exporta el snapshot a CSV.
@@ -173,7 +424,7 @@ class ReportExportService:
         columns, rows = self._extract_columns_and_rows(report)
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow([column['label'] for column in columns])
+        writer.writerow(self._display_column_labels(columns))
 
         for row in rows:
             writer.writerow([self._value_as_text(row.get(column['key'])) for column in columns])
@@ -186,18 +437,18 @@ class ReportExportService:
         """
         columns, rows = self._extract_columns_and_rows(report)
         lines = []
-        lines.append(str(report.get('report_name') or 'Billify Report'))
+        lines.append(self._display_report_name(report))
         lines.append('=' * 72)
 
         summary = report.get('summary') or {}
         for key, value in summary.items():
             if isinstance(value, list):
                 continue
-            label = str(key).replace('_', ' ').title()
+            label = self._summary_label(key)
             lines.append(f'{label}: {self._value_as_text(value)}')
 
         lines.append('')
-        lines.append('|'.join(column['label'] for column in columns))
+        lines.append('|'.join(self._display_column_labels(columns)))
         for row in rows:
             lines.append('|'.join(self._value_as_text(row.get(column['key'])) for column in columns))
 
@@ -218,7 +469,7 @@ class ReportExportService:
             rightMargin=0.7 * inch,
             topMargin=0.7 * inch,
             bottomMargin=0.7 * inch,
-            title=str(report.get('report_name') or 'Billify Report'),
+            title=self._display_report_name(report),
             author='Billify',
         )
 
@@ -241,13 +492,13 @@ class ReportExportService:
         )
 
         story: list[Any] = [
-            Paragraph(str(report.get('report_name') or 'Billify Report'), title_style),
+            Paragraph(self._display_report_name(report), title_style),
             Paragraph(
-                f"Type: {report.get('report_type', 'N/A')} | Format: {report.get('format', 'N/A')}",
+                f"Tipo: {self._display_report_name(report)} | Formato: {self._format_label(report.get('format'))}",
                 meta_style,
             ),
             Paragraph(
-                f"Generated: {self._value_as_text(report.get('created_at'))}",
+                f"Generado: {self._value_as_text(report.get('created_at'))}",
                 meta_style,
             ),
             Spacer(1, 0.15 * inch),
@@ -255,11 +506,11 @@ class ReportExportService:
 
         summary = report.get('summary') or {}
         if summary:
-            summary_rows = [['Metric', 'Value']]
+            summary_rows = [['Indicador', 'Valor']]
             for key, value in summary.items():
                 if isinstance(value, list):
                     continue
-                summary_rows.append([str(key).replace('_', ' ').title(), self._value_as_text(value)])
+                summary_rows.append([self._summary_label(key), self._value_as_text(value)])
 
             summary_table = Table(summary_rows, colWidths=[2.8 * inch, 2.8 * inch], hAlign='LEFT')
             summary_table.setStyle(
@@ -279,7 +530,7 @@ class ReportExportService:
             story.extend([summary_table, Spacer(1, 0.2 * inch)])
 
         if columns and rows:
-            table_rows = [[column['label'] for column in columns]]
+            table_rows = [self._display_column_labels(columns)]
             for row in rows:
                 table_rows.append([self._value_as_text(row.get(column['key'])) for column in columns])
 
@@ -318,42 +569,42 @@ class ReportService:
         ReportTypes.SALES: {
             'label': 'Sales Report',
             'description': 'Detailed invoice-level sales analysis.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
         },
         ReportTypes.INCOME: {
             'label': 'Income Report',
             'description': 'Collected payments grouped by period and payment method.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': False,
         },
         ReportTypes.CUSTOMERS: {
             'label': 'Customer Report',
             'description': 'Sales, collections and pending balances per customer.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': False,
         },
         ReportTypes.PRODUCTS: {
             'label': 'Product Report',
             'description': 'Revenue, tax and quantity sold by product.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': False,
             'supports_branch_filter': True,
         },
         ReportTypes.TAX: {
             'label': 'Tax Report',
             'description': 'Taxable base and ITBIS totals by invoice.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
         },
         ReportTypes.REPORT_607: {
             'label': 'Fiscal 607 Report',
             'description': 'Fiscal sales extract ready for monthly review.',
-            'formats': [ReportFormats.PDF, ReportFormats.CSV, ReportFormats.TXT],
+            'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV, ReportFormats.TXT],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
         },
@@ -894,7 +1145,7 @@ class ReportService:
         """
         today = datetime.utcnow().strftime('%Y%m%d')
         suffix = filters.report_type.replace(' ', '_')
-        extension = filters.format if filters.format != ReportFormats.EXCEL else 'csv'
+        extension = 'xlsx' if filters.format == ReportFormats.EXCEL else filters.format
         return f'billify_{suffix}_{today}.{extension}'
 
     def _store_generated_report(

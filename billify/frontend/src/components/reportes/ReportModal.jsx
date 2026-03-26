@@ -3,7 +3,7 @@ import { Download, FileText, Loader2, Save, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { clientesApi, sucursalesApi } from '../../hooks/useApi'
-import { generateReport, getReportDownloadUrl } from '../../services/reportService'
+import { formatReportFormatLabel, generateReport, getReportDownloadUrl } from '../../services/reportService'
 
 const buildInitialForm = (defaultType) => {
   const now = new Date()
@@ -84,12 +84,12 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
 
     if (!response.ok) {
       const data = await response.json()
-      throw new Error(data.error || 'Error downloading report')
+      throw new Error(data.error || 'Error al descargar el reporte')
     }
 
     const disposition = response.headers.get('Content-Disposition') || ''
-    const fileNameMatch = disposition.match(/filename=\"?([^"]+)\"?/)
-    const fileName = fileNameMatch?.[1] || `billify_report.${format}`
+    const fileNameMatch = disposition.match(/filename="?([^"]+)"?/)
+    const fileName = fileNameMatch?.[1] || `billify_report.${format === 'excel' ? 'xlsx' : format}`
     const blob = await response.blob()
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -124,7 +124,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
         branch_id: formData.branch_id || undefined,
       })
 
-      if (!result.success) throw new Error(result.error || 'Error generating report')
+      if (!result.success) throw new Error(result.error || 'Error al generar el reporte')
 
       const report = result.data?.report
 
@@ -133,7 +133,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
       }
 
       if (formData.auto_download && !report?.id) {
-        toast('Reporte generado sin historial persistido. Ejecuta el SQL para habilitar descargas desde backend.')
+        toast('Reporte generado sin historial persistido. Ejecuta el SQL de reportes para habilitar descargas desde el backend.')
       }
 
       toast.success('Reporte generado correctamente')
@@ -179,7 +179,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
               <select name="format" value={formData.format} onChange={handleChange} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
                 {(selectedReport?.formats || ['pdf']).map((format) => (
                   <option key={format} value={format}>
-                    {format.toUpperCase()}
+                    {formatReportFormatLabel(format)}
                   </option>
                 ))}
               </select>
@@ -239,7 +239,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
               <Download className="mt-1 h-5 w-5 text-primary-500" />
               <div>
                 <p className="font-semibold text-dark-DEFAULT">Descargar al generar</p>
-                <p className="text-sm text-dark-light">Si el reporte queda persistido, se descargara automaticamente.</p>
+                <p className="text-sm text-dark-light">Si el reporte queda persistido, se descargará automáticamente.</p>
               </div>
             </div>
             <input type="checkbox" name="auto_download" checked={formData.auto_download} onChange={handleChange} className="h-5 w-5 accent-primary-500" />

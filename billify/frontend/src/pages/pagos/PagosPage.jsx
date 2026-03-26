@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import {
   Banknote,
   Building2,
-  Calendar,
   CheckCircle,
   Clock,
   CreditCard,
@@ -17,6 +16,7 @@ import {
 import toast from 'react-hot-toast'
 
 import PaymentModal from '../../components/pagos/PaymentModal'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { empresasApi, pagosApi } from '../../hooks/useApi'
 import { useAuthStore } from '../../store/authStore'
 import { formatCurrency, formatDate, formatPaymentMethod } from '../../utils/formatters'
@@ -78,6 +78,8 @@ export default function PagosPage() {
   const [dateTo, setDateTo] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState(null)
+  const { companySettings } = useCompanySettings(selectedCompanyId)
+  const currency = companySettings.currency
 
   useEffect(() => {
     const fetchCompanies = async () => {
@@ -198,13 +200,13 @@ export default function PagosPage() {
   const statCards = [
     {
       label: 'Total Cobrado',
-      value: formatCurrency(stats.total_collected),
+      value: formatCurrency(stats.total_collected, currency),
       color: 'bg-primary-500',
       icon: DollarSign,
     },
     {
       label: 'Pagos de Hoy',
-      value: formatCurrency(stats.payments_today_total),
+      value: formatCurrency(stats.payments_today_total, currency),
       color: 'bg-accent-light',
       icon: TrendingUp,
     },
@@ -216,7 +218,7 @@ export default function PagosPage() {
     },
     {
       label: 'Balance Pendiente',
-      value: formatCurrency(stats.outstanding_balance),
+      value: formatCurrency(stats.outstanding_balance, currency),
       color: 'bg-green-500',
       icon: Wallet,
     },
@@ -333,12 +335,12 @@ export default function PagosPage() {
                     <div className="grid grid-cols-2 gap-3 md:min-w-[270px]">
                       <div className="rounded-xl bg-white p-3 shadow-sm">
                         <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pagado</p>
-                        <p className="mt-1 font-bold text-green-600">{formatCurrency(invoice.total_paid)}</p>
+                        <p className="mt-1 font-bold text-green-600">{formatCurrency(invoice.total_paid, currency)}</p>
                       </div>
                       <div className="rounded-xl bg-white p-3 shadow-sm">
                         <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pendiente</p>
                         <p className="mt-1 font-bold text-yellow-600">
-                          {formatCurrency(invoice.pending_balance)}
+                          {formatCurrency(invoice.pending_balance, currency)}
                         </p>
                       </div>
                       <button
@@ -373,7 +375,7 @@ export default function PagosPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="font-bold text-dark-DEFAULT">{formatCurrency(item.total)}</p>
+                      <p className="font-bold text-dark-DEFAULT">{formatCurrency(item.total, currency)}</p>
                       <p className="text-xs text-dark-light">{Number(item.percentage || 0).toFixed(2)}%</p>
                     </div>
                   </div>
@@ -518,7 +520,7 @@ export default function PagosPage() {
                         {formatDate(payment.payment_date)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm font-bold text-dark-DEFAULT">
-                        {formatCurrency(payment.amount)}
+                        {formatCurrency(payment.amount, currency)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
                         <div className="flex items-center space-x-2">
@@ -534,7 +536,7 @@ export default function PagosPage() {
                         {payment.payment_reference || 'Sin referencia'}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-yellow-700">
-                        {formatCurrency(payment.invoice_pending_balance)}
+                        {formatCurrency(payment.invoice_pending_balance, currency)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
                         <span
@@ -555,6 +557,7 @@ export default function PagosPage() {
       {isModalOpen && (
         <PaymentModal
           companyId={selectedCompanyId}
+          currency={currency}
           receivables={receivables}
           defaultInvoice={selectedInvoice}
           onClose={() => {

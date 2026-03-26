@@ -6,7 +6,6 @@ import { z } from 'zod'
 import toast from 'react-hot-toast'
 import { Mail, Lock, User, Phone, UserPlus, Eye, EyeOff } from 'lucide-react'
 import { useAuthStore } from '../../store/authStore'
-import api from '../../api/axios'
 
 const registerSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -38,14 +37,15 @@ export default function RegisterPage() {
 const onSubmit = async (data) => {
   setIsLoading(true)
   try {
-    const { confirmPassword, ...registerData } = data
+    const registerData = { ...data }
+    delete registerData.confirmPassword
     await signUp(registerData.email, registerData.password, {
       first_name: registerData.first_name,
       last_name: registerData.last_name,
       phone: registerData.phone,
     })
 
-    toast.success('¡Cuenta creada! Revisa tu email para confirmar.')
+    toast.success('¡Cuenta creada! Revisa tu email para confirmar y luego crea tu primera empresa.')
     navigate('/login', { replace: true })
   } catch (error) {
     console.error('Register error:', error)

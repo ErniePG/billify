@@ -5,8 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import toast from 'react-hot-toast'
 import { Mail, Lock, LogIn, Eye, EyeOff } from 'lucide-react'
+import { empresasApi } from '../../hooks/useApi'
 import { useAuthStore } from '../../store/authStore'
-import api from '../../api/axios'
 
 const loginSchema = z.object({
   email: z.string().email('Correo electrónico inválido'),
@@ -28,14 +28,37 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
   })
 
+  const resolvePostLoginRoute = async () => {
+    const intendedPath = location.state?.from?.pathname
+    if (intendedPath) return intendedPath
+
+    try {
+      const result = await empresasApi.getAll()
+      const companies = result.data || []
+
+      if (!result.success) {
+        throw new Error(result.error || 'No se pudieron cargar las empresas')
+      }
+
+      if (companies.length === 0) {
+        toast('Empieza creando tu primera empresa para comenzar a facturar.')
+        return '/app/empresas'
+      }
+    } catch (error) {
+      console.error('Error resolving post-login route:', error)
+    }
+
+    return '/app/dashboard'
+  }
+
   const onSubmit = async (data) => {
     setIsLoading(true)
     try {
       await signIn(data.email, data.password)
       toast.success('¡Bienvenido a Billify!')
 
-      const from = location.state?.from?.pathname || '/app/dashboard'
-      navigate(from, { replace: true })
+      const nextRoute = await resolvePostLoginRoute()
+      navigate(nextRoute, { replace: true })
     } catch (error) {
       console.error('Login error:', error)
       toast.error(error.message || 'Error al iniciar sesión')

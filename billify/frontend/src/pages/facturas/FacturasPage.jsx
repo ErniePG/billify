@@ -8,6 +8,9 @@ import {
 import toast from 'react-hot-toast'
 import { useAuthStore } from '../../store/authStore'
 import FacturaModal from '../../components/facturas/FacturaModal'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
+import { empresasApi } from '../../hooks/useApi'
+import { formatCurrency } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
@@ -26,8 +29,10 @@ export default function FacturasPage() {
   const [facturaSeleccionada, setFacturaSeleccionada] = useState(null)
   const [modoModal, setModoModal] = useState('crear')
   const [downloadingId, setDownloadingId] = useState(null)
+  const { companySettings } = useCompanySettings(empresaSeleccionada)
+  const currency = companySettings.currency
 
-  useEffect(() => { fetchEmpresas() }, [])
+  useEffect(() => { fetchEmpresas() }, [user])
   useEffect(() => {
     if (empresaSeleccionada) {
       fetchSucursales()
@@ -39,14 +44,19 @@ export default function FacturasPage() {
   // ── Empresas desde /companies ─────────────────────────
   const fetchEmpresas = async () => {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/companies`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-      const data = await res.json()
-      if (data.success && data.data) {
-        setEmpresas(data.data)
-        if (data.data.length > 0) setEmpresaSeleccionada(data.data[0].id)
+      const result = await empresasApi.getAll()
+      if (result.success && result.data) {
+        setEmpresas(result.data)
+
+        if (result.data.length > 0) {
+          const defaultCompanyId =
+            result.data.find((empresa) => empresa.id === user?.company_id)?.id ||
+            result.data[0].id
+
+          setEmpresaSeleccionada(defaultCompanyId)
+        } else {
+          setEmpresaSeleccionada(null)
+        }
       }
     } catch { toast.error('Error al cargar empresas') }
   }
@@ -229,7 +239,8 @@ export default function FacturasPage() {
           </div>
           <button
             onClick={handleCreate}
-            className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg"
+            disabled={!empresaSeleccionada}
+            className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
           >
             <Plus className="h-5 w-5" /><span>Nueva Factura</span>
           </button>
@@ -237,22 +248,22 @@ export default function FacturasPage() {
       </div>
 
       {/* Selector empresa — solo si tiene más de una */}
-      {empresas.length > 1 && (
-        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
-          <div className="relative">
-            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
-            <select
-              value={empresaSeleccionada || ''}
-              onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
-              className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none"
-            >
-              {/* legal_name (antes razon_social) */}
-              {empresas.map(e => <option key={e.id} value={e.id}>{e.legal_name}</option>)}
-            </select>
-            <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
-          </div>
+      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
+        <div className="relative">
+          <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
+          <select
+            value={empresaSeleccionada || ''}
+            onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
+            className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none"
+          >
+            {empresas.length === 0 && <option value="">Cargando empresas...</option>}
+            {empresas.map((empresa) => (
+              <option key={empresa.id} value={empresa.id}>{empresa.legal_name}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
         </div>
-      )}
+      </div>
 
       {/* Stats */}
       {empresaSeleccionada && Object.keys(stats).length > 0 && (
@@ -286,7 +297,7 @@ export default function FacturasPage() {
               <div key={i} className="text-center">
                 <p className="text-sm font-semibold text-dark-light">{item.label}</p>
                 <p className={`text-2xl font-bold ${item.color}`}>
-                  RD$ {parseFloat(item.value || 0).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                  {formatCurrency(item.value || 0, currency)}
                 </p>
               </div>
             ))}
@@ -427,14 +438,14 @@ export default function FacturasPage() {
                         <div className="flex items-center text-sm font-bold text-primary-600">
                           <DollarSign className="h-4 w-4 mr-1 flex-shrink-0" />
                           <span>
-                            RD$ {parseFloat(factura.total).toLocaleString('es-DO', { minimumFractionDigits: 2 })}
+                            {formatCurrency(factura.total, currency)}
                           </span>
                         </div>
                       </div>
 
                       {/* notes (antes notas) */}
                       {factura.notes && (
-                        <p className="text-sm text-dark-light line-clamp-2 italic">"{factura.notes}"</p>
+                        <p className="text-sm text-dark-light line-clamp-2 italic">&quot;{factura.notes}&quot;</p>
                       )}
                     </div>
                   </div>

@@ -5,7 +5,6 @@ Usa ReportLab para crear PDFs con el diseño Sunflower de Billify.
 """
 
 import io
-from decimal import Decimal
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -15,6 +14,8 @@ from reportlab.lib.enums import TA_RIGHT, TA_CENTER
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
+
+from app.models.CompanySetting import CompanySetting
 
 
 # ============================================================
@@ -42,6 +43,10 @@ class InvoicePDFService:
     def __init__(self):
         # Configuración de página
         self.margin = 0.75 * inch
+        self.company_setting_model = CompanySetting()
+        self.currency = 'RD$'
+        self.tax_rate = 18.0
+        self.invoice_footer = 'Gracias por confiar en Billify.'
 
     def generate(self, invoice: dict) -> bytes:
         """
@@ -53,6 +58,11 @@ class InvoicePDFService:
         Returns:
             bytes: Contenido del PDF listo para enviar o descargar.
         """
+        settings = self._get_company_settings(invoice.get('company_id'))
+        self.currency = settings.get('currency', 'RD$')
+        self.tax_rate = float(settings.get('tax_rate', 18) or 18)
+        self.invoice_footer = settings.get('invoice_footer') or 'Gracias por confiar en Billify.'
+
         buffer = io.BytesIO()
 
         doc = SimpleDocTemplate(
@@ -411,7 +421,7 @@ class InvoicePDFService:
             ])
 
         rows.append([
-            Paragraph('ITBIS (18%):', lbl_style),
+            Paragraph(f'ITBIS ({self._format_tax_label(self.tax_rate)}):', lbl_style),
             Paragraph(self._fmt_money(tax_amount), val_style)
         ])
 
@@ -488,6 +498,7 @@ class InvoicePDFService:
         company = invoice.get('companies', {}) or {}
         company_name = company.get('legal_name', 'la empresa')
         generated_at = datetime.now().strftime('%d/%m/%Y %H:%M')
+        footer_message = self.invoice_footer or f'Gracias por su preferencia. Para consultas, contacte a {company_name}.'
 
         hr = HRFlowable(
             width='100%', thickness=2,
@@ -505,7 +516,7 @@ class InvoicePDFService:
         return [
             hr,
             Paragraph(
-                f'¡Gracias por su preferencia! Para consultas, contacte a {company_name}.',
+                footer_message,
                 footer_style
             ),
             Spacer(1, 0.06 * inch),
@@ -520,8 +531,30 @@ class InvoicePDFService:
     # --------------------------------------------------------
 
     def _fmt_money(self, amount: float) -> str:
-        """Formatea un monto como moneda dominicana."""
-        return f'RD$ {amount:,.2f}'
+        """Formatea un monto usando la moneda configurada para la empresa."""
+        return f'{self.currency} {amount:,.2f}'
+
+    def _format_tax_label(self, tax_rate: float) -> str:
+        """Retorna la tasa sin decimales innecesarios."""
+        return str(int(tax_rate)) if float(tax_rate).is_integer() else f'{tax_rate:.2f}'
+
+    def _get_company_settings(self, company_id: int | None) -> dict:
+        """Obtiene configuracion operativa de la empresa con fallback seguro."""
+        defaults = {
+            'currency': 'RD$',
+            'tax_rate': 18.0,
+            'invoice_footer': 'Gracias por confiar en Billify.',
+        }
+
+        if not company_id:
+            return defaults
+
+        try:
+            stored = self.company_setting_model.get_by_company_id(company_id) or {}
+            return {**defaults, **stored}
+        except Exception as error:
+            print(f'Warning loading company settings for invoice PDF: {error}')
+            return defaults
 
     def _fmt_qty(self, qty: float) -> str:
         """Formatea cantidad — entero si no tiene decimales."""

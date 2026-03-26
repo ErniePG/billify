@@ -352,9 +352,8 @@ class InvoiceService:
 
         # Generar número de factura usando función SQL (renombrada)
         invoice_number = self.generate_invoice_number(branch_id)
-        parts = invoice_number.split('-')
-        prefix = parts[0]
-        number = int(parts[1])
+        prefijo, numero = invoice_number.split('-', 1)
+        numero = int(numero)
 
         # Calcular fecha de vencimiento si no se proporcionó
         issue_date = data.get('issue_date', date.today().isoformat())
@@ -373,8 +372,8 @@ class InvoiceService:
             'branch_id': branch_id,            # branch_id (antes sucursal_id)
             'customer_id': customer_id,        # customer_id (antes cliente_id)
             'invoice_number': invoice_number,  # invoice_number (antes numero_factura)
-            'prefix': prefix,
-            'number': number,
+            'prefijo': prefijo,                # legacy DB column kept in invoices
+            'numero': numero,                  # legacy DB column kept in invoices
             'issue_date': issue_date,          # issue_date (antes fecha_emision)
             'due_date': due_date,              # due_date (antes fecha_vencimiento)
             'subtotal': invoice_totals['subtotal'],

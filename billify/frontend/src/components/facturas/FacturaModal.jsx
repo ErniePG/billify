@@ -2,17 +2,35 @@ import { useState, useEffect } from 'react'
 import { 
   X, Save, Plus, Trash2, Search,
   User, Building2, Calendar, FileText,
-  DollarSign, Package, Percent, Calculator, AlertCircle
+  Package, Percent, Calculator
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
+import { calcDueDate, formatCurrency, todayISO } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const buildInvoiceForm = (companySettings = {}) => {
+  const issueDate = todayISO()
+  const paymentTermsDays = Number.parseInt(companySettings.payment_terms_days, 10) || 0
+
+  return {
+    branch_id: '',
+    customer_id: '',
+    issue_date: issueDate,
+    due_date: calcDueDate(issueDate, paymentTermsDays),
+    items: [],
+    discount_percent: 0,
+    notes: companySettings.default_invoice_notes || '',
+    terms: ''
+  }
+}
 
 export default function FacturaModal({ factura, empresaId, modo = 'crear', onClose, onSuccess }) {
-  if (!empresaId && modo === 'crear') return null
-
   const [loading, setLoading] = useState(false)
   const [loadingData, setLoadingData] = useState(false)
+  const { companySettings } = useCompanySettings(empresaId, { enabled: Boolean(empresaId) })
+  const currency = companySettings.currency
+  const defaultTaxRate = companySettings.tax_rate || 18
 
   // Catálogos
   const [clientes, setClientes] = useState([])
@@ -20,16 +38,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   const [sucursales, setSucursales] = useState([])
 
   // FormData con los nuevos nombres de columna
-  const [formData, setFormData] = useState({
-    branch_id: '',
-    customer_id: '',
-    issue_date: new Date().toISOString().split('T')[0],
-    due_date: '',
-    items: [],
-    discount_percent: 0,
-    notes: '',
-    terms: ''
-  })
+  const [formData, setFormData] = useState(() => buildInvoiceForm(companySettings))
 
   // Item temporal para agregar
   const [itemTemp, setItemTemp] = useState({ product_id: '', quantity: 1, discount_percent: 0 })
@@ -43,6 +52,16 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   useEffect(() => {
     if (modo === 'ver' && factura) cargarFacturaCompleta()
   }, [modo, factura])
+
+  useEffect(() => {
+    if (modo !== 'crear') return
+
+    setFormData((current) => ({
+      ...current,
+      due_date: current.due_date || calcDueDate(current.issue_date, companySettings.payment_terms_days || 0),
+      notes: current.notes || companySettings.default_invoice_notes || '',
+    }))
+  }, [companySettings.default_invoice_notes, companySettings.payment_terms_days, modo])
 
   const cargarCatalogos = async () => {
     setLoadingData(true)
@@ -100,12 +119,29 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
   const handleChange = (e) => {
     const { name, value } = e.target
-    setFormData(prev => ({ ...prev, [name]: value }))
+    setFormData((prev) => {
+      const nextForm = { ...prev, [name]: value }
+
+      if (name === 'issue_date' && modo === 'crear') {
+        const currentAutoDueDate = calcDueDate(prev.issue_date, companySettings.payment_terms_days || 0)
+        if (!prev.due_date || prev.due_date === currentAutoDueDate) {
+          nextForm.due_date = calcDueDate(value, companySettings.payment_terms_days || 0)
+        }
+      }
+
+      return nextForm
+    })
   }
 
   const handleItemTempChange = (e) => {
     const { name, value } = e.target
     setItemTemp(prev => ({ ...prev, [name]: value }))
+  }
+
+  const handleSearchProductoChange = (value) => {
+    setSearchProducto(value)
+    setShowProductoSearch(true)
+    setItemTemp(prev => ({ ...prev, product_id: '' }))
   }
 
   const seleccionarProducto = (producto) => {
@@ -143,7 +179,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
     let taxAmount = 0
     if (producto.has_tax) {
-      const taxRate = parseFloat(producto.tax_rate || 18)
+      const taxRate = parseFloat(producto.tax_rate || defaultTaxRate)
       taxAmount = subtotal * (taxRate / 100)
     }
     const total = subtotal + taxAmount
@@ -158,7 +194,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       discount_percent: discPct,
       discount_amount: discountAmount,
       has_tax: producto.has_tax,
-      tax_rate: producto.tax_rate || 18,
+      tax_rate: producto.tax_rate || defaultTaxRate,
       tax_amount: taxAmount,
       subtotal: subtotal,
       total: total
@@ -183,7 +219,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     const gross = qty * parseFloat(item.unit_price)
     const discountAmount = gross * (parseFloat(item.discount_percent || 0) / 100)
     const subtotal = gross - discountAmount
-    const taxAmount = item.has_tax ? subtotal * (parseFloat(item.tax_rate || 18) / 100) : 0
+    const taxAmount = item.has_tax ? subtotal * (parseFloat(item.tax_rate || defaultTaxRate) / 100) : 0
     const total = subtotal + taxAmount
 
     items[index] = { ...item, quantity: qty, discount_amount: discountAmount, subtotal, tax_amount: taxAmount, total }
@@ -252,10 +288,21 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   }
 
   // Filtrar productos — name / code en lugar de nombre / codigo
-  const productosFiltrados = productos.filter(p =>
-    p.name?.toLowerCase().includes(searchProducto.toLowerCase()) ||
-    p.code?.toLowerCase().includes(searchProducto.toLowerCase())
-  ).slice(0, 5)
+  const productosDisponibles = productos.filter(
+    (producto) => !formData.items.some((item) => item.product_id === producto.id)
+  )
+
+  const productosFiltrados = productosDisponibles.filter((producto) => {
+    const search = searchProducto.trim().toLowerCase()
+    if (!search) return true
+
+    return (
+      producto.name?.toLowerCase().includes(search) ||
+      producto.code?.toLowerCase().includes(search)
+    )
+  }).slice(0, 8)
+
+  if (!empresaId && modo === 'crear') return null
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -379,22 +426,30 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                         </label>
                         <div className="relative">
                           <input type="text" value={searchProducto}
-                            onChange={(e) => { setSearchProducto(e.target.value); setShowProductoSearch(true) }}
+                            onChange={(e) => handleSearchProductoChange(e.target.value)}
                             onFocus={() => setShowProductoSearch(true)}
+                            onBlur={() => setTimeout(() => setShowProductoSearch(false), 150)}
                             placeholder="Buscar producto..."
                             className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
                           <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light" />
                         </div>
 
-                        {showProductoSearch && searchProducto && productosFiltrados.length > 0 && (
+                        {showProductoSearch && (
                           <div className="absolute z-10 w-full mt-1 bg-white border-2 border-secondary-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                            {productosFiltrados.length === 0 && (
+                              <div className="px-4 py-3 text-sm text-dark-light">
+                                {productosDisponibles.length === 0
+                                  ? 'Esta empresa no tiene productos disponibles para agregar.'
+                                  : 'No se encontraron productos con esa busqueda.'}
+                              </div>
+                            )}
                             {productosFiltrados.map(p => (
                               <button key={p.id} type="button" onClick={() => seleccionarProducto(p)}
                                 className="w-full px-4 py-3 text-left hover:bg-secondary-100 border-b border-secondary-200 last:border-0">
                                 {/* name / code / price en lugar de nombre / codigo / precio */}
                                 <p className="font-semibold text-dark-DEFAULT">{p.name}</p>
                                 <p className="text-sm text-dark-light">
-                                  Código: {p.code} • Precio: RD$ {parseFloat(p.price).toFixed(2)}
+                                  Código: {p.code} • Precio: {formatCurrency(p.price, currency)}
                                   {/* track_stock en lugar de controla_stock */}
                                   {p.track_stock && ` • Stock: ${p.stock}`}
                                 </p>
@@ -480,7 +535,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                               </td>
                               <td className="px-4 py-3 text-right text-sm">
                                 {/* unit_price en lugar de precio_unitario */}
-                                RD$ {parseFloat(item.unit_price).toFixed(2)}
+                                {formatCurrency(item.unit_price, currency)}
                               </td>
                               <td className="px-4 py-3 text-center text-sm">
                                 {/* discount_percent en lugar de descuento_porcentaje */}
@@ -489,14 +544,14 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                                 ) : <span className="text-dark-light">-</span>}
                               </td>
                               <td className="px-4 py-3 text-right font-semibold">
-                                RD$ {parseFloat(item.subtotal).toFixed(2)}
+                                {formatCurrency(item.subtotal, currency)}
                               </td>
                               <td className="px-4 py-3 text-right text-sm text-dark-light">
                                 {/* tax_amount en lugar de itbis */}
-                                RD$ {parseFloat(item.tax_amount || 0).toFixed(2)}
+                                {formatCurrency(item.tax_amount || 0, currency)}
                               </td>
                               <td className="px-4 py-3 text-right font-bold text-primary-600">
-                                RD$ {parseFloat(item.total).toFixed(2)}
+                                {formatCurrency(item.total, currency)}
                               </td>
                               {modo === 'crear' && (
                                 <td className="px-4 py-3 text-center">
@@ -523,22 +578,22 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     <div className="space-y-3">
                       <div className="flex justify-between items-center">
                         <span className="text-dark-light font-semibold">Subtotal:</span>
-                        <span className="text-xl font-bold text-dark-DEFAULT">RD$ {totales.subtotal}</span>
+                        <span className="text-xl font-bold text-dark-DEFAULT">{formatCurrency(totales.subtotal, currency)}</span>
                       </div>
                       <div className="flex justify-between items-center">
                         <span className="text-dark-light font-semibold">ITBIS:</span>
-                        <span className="text-lg font-semibold text-dark-DEFAULT">RD$ {totales.tax}</span>
+                        <span className="text-lg font-semibold text-dark-DEFAULT">{formatCurrency(totales.tax, currency)}</span>
                       </div>
                       {parseFloat(formData.discount_percent) > 0 && (
                         <div className="flex justify-between items-center text-red-600">
                           <span className="font-semibold">Descuento ({parseFloat(formData.discount_percent).toFixed(2)}%):</span>
-                          <span className="text-lg font-semibold">-RD$ {totales.discount}</span>
+                          <span className="text-lg font-semibold">-{formatCurrency(totales.discount, currency)}</span>
                         </div>
                       )}
                       <div className="border-t-2 border-primary-500 pt-3">
                         <div className="flex justify-between items-center">
                           <span className="text-xl font-bold text-dark-DEFAULT">TOTAL:</span>
-                          <span className="text-3xl font-bold text-primary-600">RD$ {totales.total}</span>
+                          <span className="text-3xl font-bold text-primary-600">{formatCurrency(totales.total, currency)}</span>
                         </div>
                       </div>
                     </div>

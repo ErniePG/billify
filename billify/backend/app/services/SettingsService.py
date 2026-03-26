@@ -91,7 +91,7 @@ class SettingsService:
         'tax_rate': 18.0,
         'payment_terms_days': 30,
         'default_invoice_notes': '',
-        'invoice_footer': 'Thank you for doing business with us.',
+        'invoice_footer': 'Gracias por confiar en Billify.',
         'email_reply_to': '',
         'email_cc': '',
         'email_signature': '',
@@ -103,6 +103,16 @@ class SettingsService:
     ALLOWED_THEMES = {'light', 'system'}
     ALLOWED_DENSITIES = {'comfortable', 'compact'}
     ALLOWED_DATE_FORMATS = {'dd/mm/yyyy', 'mm/dd/yyyy', 'yyyy-mm-dd'}
+    ALLOWED_CURRENCIES = {'RD$', 'US$', '€'}
+    CURRENCY_ALIASES = {
+        'RD$': 'RD$',
+        'DOP': 'RD$',
+        'US$': 'US$',
+        'USD': 'US$',
+        '$ USD': 'US$',
+        '€': '€',
+        'EUR': '€',
+    }
 
     def __init__(self) -> None:
         self.supabase = get_supabase_client()
@@ -144,6 +154,12 @@ class SettingsService:
 
     def _validate_company_settings(self, data: dict[str, Any]) -> dict[str, Any]:
         validated = dict(data)
+
+        if 'currency' in validated:
+            currency = self.CURRENCY_ALIASES.get(str(validated['currency']).strip(), str(validated['currency']).strip())
+            if currency not in self.ALLOWED_CURRENCIES:
+                raise ValueError('currency is invalid')
+            validated['currency'] = currency
 
         if 'tax_rate' in validated:
             tax_rate = float(validated['tax_rate'])

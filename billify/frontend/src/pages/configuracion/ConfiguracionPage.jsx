@@ -27,21 +27,13 @@ import {
   getStoredUserPreferences,
   saveAndApplyUserPreferences,
 } from '../../utils/userPreferences'
-
-const COMPANY_SETTINGS_PREFIX = 'billify.company_settings.'
-const DEFAULT_COMPANY_SETTINGS = {
-  currency: 'RD$',
-  tax_rate: 18,
-  payment_terms_days: 30,
-  default_invoice_notes: '',
-  invoice_footer: 'Thank you for doing business with us.',
-  email_reply_to: '',
-  email_cc: '',
-  email_signature: '',
-  auto_send_invoice: false,
-  attach_pdf_to_email: true,
-  send_payment_receipt: true,
-}
+import {
+  COMPANY_CURRENCY_OPTIONS,
+  DEFAULT_COMPANY_SETTINGS,
+  getStoredCompanySettings,
+  normalizeCompanySettings,
+  persistCompanySettings,
+} from '../../utils/companySettings'
 
 const profileSchema = z.object({
   first_name: z.string().min(2, 'Minimo 2 caracteres'),
@@ -58,25 +50,6 @@ const passwordSchema = z
     message: 'Las contrasenas no coinciden',
     path: ['confirmPassword'],
   })
-
-const getStoredCompanySettings = (companyId) => {
-  if (!companyId) return { ...DEFAULT_COMPANY_SETTINGS }
-
-  try {
-    const raw = localStorage.getItem(`${COMPANY_SETTINGS_PREFIX}${companyId}`)
-    if (!raw) return { ...DEFAULT_COMPANY_SETTINGS }
-    return { ...DEFAULT_COMPANY_SETTINGS, ...JSON.parse(raw) }
-  } catch {
-    return { ...DEFAULT_COMPANY_SETTINGS }
-  }
-}
-
-const persistCompanySettings = (companyId, settings) => {
-  if (!companyId) return settings
-  const normalized = { ...DEFAULT_COMPANY_SETTINGS, ...(settings || {}) }
-  localStorage.setItem(`${COMPANY_SETTINGS_PREFIX}${companyId}`, JSON.stringify(normalized))
-  return normalized
-}
 
 const tabs = [
   { id: 'perfil', label: 'Perfil', icon: User },
@@ -172,10 +145,7 @@ export default function ConfiguracionPage() {
           ...DEFAULT_USER_PREFERENCES,
           ...(result.data?.user_preferences || {}),
         }
-        const backendCompanySettings = {
-          ...DEFAULT_COMPANY_SETTINGS,
-          ...(result.data?.company_settings || {}),
-        }
+        const backendCompanySettings = normalizeCompanySettings(result.data?.company_settings || {})
 
         setUserPreferences(backendUserPreferences)
         setCompanySettings(backendCompanySettings)
@@ -213,10 +183,9 @@ export default function ConfiguracionPage() {
       }
 
       if (payload.company_settings) {
-        const nextCompanySettings = {
-          ...DEFAULT_COMPANY_SETTINGS,
-          ...(result.data?.company_settings || payload.company_settings),
-        }
+        const nextCompanySettings = normalizeCompanySettings(
+          result.data?.company_settings || payload.company_settings
+        )
         setCompanySettings(nextCompanySettings)
         persistCompanySettings(selectedCompanyId, nextCompanySettings)
       }
@@ -233,7 +202,7 @@ export default function ConfiguracionPage() {
 
       if (payload.company_settings) {
         persistCompanySettings(selectedCompanyId, payload.company_settings)
-        setCompanySettings((current) => ({ ...current, ...payload.company_settings }))
+        setCompanySettings((current) => normalizeCompanySettings({ ...current, ...payload.company_settings }))
       }
 
       toast.success(`${successMessage} (guardado local)`)
@@ -505,8 +474,11 @@ export default function ConfiguracionPage() {
               <div>
                 <label className="mb-2 block text-sm font-semibold text-dark-light">Moneda</label>
                 <select value={companySettings.currency} onChange={(event) => updateCompanySettingField('currency', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
-                  <option value="RD$">RD$</option>
-                  <option value="USD">$ USD</option>
+                  {COMPANY_CURRENCY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -514,7 +486,7 @@ export default function ConfiguracionPage() {
                 <input type="number" min="0" max="100" step="0.01" value={companySettings.tax_rate} onChange={(event) => updateCompanySettingField('tax_rate', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Dias de credito</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">Dias de credito por defecto</label>
                 <input type="number" min="0" max="365" value={companySettings.payment_terms_days} onChange={(event) => updateCompanySettingField('payment_terms_days', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
               </div>
             </div>

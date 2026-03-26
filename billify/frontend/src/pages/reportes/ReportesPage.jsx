@@ -11,11 +11,22 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useNavigate } from 'react-router-dom'
 
 import ReportModal from '../../components/reportes/ReportModal'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { empresasApi } from '../../hooks/useApi'
+import { useAuthStore } from '../../store/authStore'
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters'
-import { getReportById, getReportCatalog, getReportDownloadUrl, getReportHistory, getReportStats } from '../../services/reportService'
+import {
+  formatReportFormatLabel,
+  formatReportSummaryLabel,
+  getReportById,
+  getReportCatalog,
+  getReportDownloadUrl,
+  getReportHistory,
+  getReportStats,
+} from '../../services/reportService'
 
 const emptyStats = {
   total_reports_generated: 0,
@@ -28,6 +39,8 @@ const emptyStats = {
 }
 
 export default function ReportesPage() {
+  const navigate = useNavigate()
+  const { user } = useAuthStore()
   const [companies, setCompanies] = useState([])
   const [selectedCompanyId, setSelectedCompanyId] = useState(null)
   const [catalog, setCatalog] = useState([])
@@ -39,6 +52,8 @@ export default function ReportesPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [defaultType, setDefaultType] = useState('ventas')
+  const { companySettings } = useCompanySettings(selectedCompanyId)
+  const currency = companySettings.currency
 
   useEffect(() => {
     const loadBase = async () => {
@@ -51,9 +66,11 @@ export default function ReportesPage() {
         if (companiesResult.success) {
           const nextCompanies = companiesResult.data || []
           setCompanies(nextCompanies)
-          if (nextCompanies.length > 0) {
-            setSelectedCompanyId(nextCompanies[0].id)
-          }
+          const defaultCompanyId =
+            nextCompanies.find((company) => company.id === user?.company_id)?.id ||
+            nextCompanies[0]?.id ||
+            null
+          setSelectedCompanyId(defaultCompanyId)
         }
 
         if (catalogResult.success) {
@@ -66,7 +83,7 @@ export default function ReportesPage() {
     }
 
     loadBase()
-  }, [])
+  }, [user])
 
   useEffect(() => {
     if (!selectedCompanyId) return
@@ -99,12 +116,12 @@ export default function ReportesPage() {
     () => [
       { label: 'Reportes generados', value: stats.total_reports_generated, icon: FileText, color: 'bg-primary-500' },
       { label: 'Este mes', value: stats.reports_this_month, icon: Calendar, color: 'bg-accent-light' },
-      { label: 'Ventas del periodo', value: formatCurrency(stats.sales_total), icon: TrendingUp, color: 'bg-dark-light' },
-      { label: 'Cobrado', value: formatCurrency(stats.total_collected), icon: Download, color: 'bg-green-500' },
-      { label: 'Pendiente', value: formatCurrency(stats.outstanding_balance), icon: BarChart3, color: 'bg-yellow-500' },
-      { label: 'ITBIS', value: formatCurrency(stats.tax_total), icon: FileSpreadsheet, color: 'bg-blue-500' },
+      { label: 'Ventas del periodo', value: formatCurrency(stats.sales_total, currency), icon: TrendingUp, color: 'bg-dark-light' },
+      { label: 'Cobrado', value: formatCurrency(stats.total_collected, currency), icon: Download, color: 'bg-green-500' },
+      { label: 'Pendiente', value: formatCurrency(stats.outstanding_balance, currency), icon: BarChart3, color: 'bg-yellow-500' },
+      { label: 'ITBIS', value: formatCurrency(stats.tax_total, currency), icon: FileSpreadsheet, color: 'bg-blue-500' },
     ],
-    [stats]
+    [currency, stats]
   )
 
   const previewRows = previewData?.preview || previewData?.payload?.rows || []
@@ -121,7 +138,7 @@ export default function ReportesPage() {
       }
 
       if (key.includes('total') || moneyLike.some((token) => key.includes(token))) {
-        return formatCurrency(value)
+        return formatCurrency(value, currency)
       }
       return value.toLocaleString('es-DO')
     }
@@ -159,7 +176,7 @@ export default function ReportesPage() {
   const handleSelectHistory = async (reportId) => {
     try {
       const result = await getReportById(reportId)
-      if (!result.success) throw new Error(result.error || 'Error loading report')
+      if (!result.success) throw new Error(result.error || 'Error al cargar el reporte')
       setPreviewData(result.data)
     } catch (error) {
       console.error('Error loading report detail:', error)
@@ -182,8 +199,8 @@ export default function ReportesPage() {
       }
 
       const disposition = response.headers.get('Content-Disposition') || ''
-      const fileNameMatch = disposition.match(/filename=\"?([^"]+)\"?/)
-      const fileName = fileNameMatch?.[1] || `billify_report.${format || 'pdf'}`
+      const fileNameMatch = disposition.match(/filename="?([^"]+)"?/)
+      const fileName = fileNameMatch?.[1] || `billify_report.${format === 'excel' ? 'xlsx' : format || 'pdf'}`
       const blob = await response.blob()
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -206,18 +223,52 @@ export default function ReportesPage() {
             <h1 className="text-3xl font-bold text-dark-DEFAULT">Reportes</h1>
             <p className="mt-2 text-dark-light">Genera reportes administrativos, fiscales y de seguimiento.</p>
           </div>
-          <button onClick={() => handleOpenModal()} className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT shadow-lg transition hover:bg-primary-600 hover:scale-105">
+          <button
+            onClick={() => handleOpenModal()}
+            disabled={!selectedCompanyId}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT shadow-lg transition hover:bg-primary-600 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
+          >
             <Plus className="h-5 w-5" />
             <span>Nuevo reporte</span>
           </button>
         </div>
       </div>
 
+      {companies.length === 0 && (
+        <div className="rounded-3xl border-2 border-primary-500/20 bg-white p-8 shadow-md">
+          <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+            <div>
+              <p className="inline-flex rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.2em] text-primary-700">
+                Primer paso
+              </p>
+              <h2 className="mt-4 text-2xl font-black text-dark-DEFAULT">Necesitas una empresa para generar reportes</h2>
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-dark-light">
+                Crea tu empresa primero y luego podrás generar reportes de ventas, ingresos, clientes, productos e ITBIS.
+              </p>
+            </div>
+            <div className="rounded-2xl border border-primary-500/15 bg-primary-50 p-5">
+              <button
+                onClick={() => navigate('/app/empresas')}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
+              >
+                <Building2 className="h-5 w-5" />
+                <span>Crear mi empresa</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="rounded-xl border-2 border-primary-500/20 bg-white p-4 shadow-md">
         <div className="grid gap-4 lg:grid-cols-[1fr_180px_180px]">
           <div className="flex items-center gap-3">
             <Building2 className="h-5 w-5 text-primary-500" />
-            <select value={selectedCompanyId || ''} onChange={(event) => setSelectedCompanyId(Number(event.target.value))} className="flex-1 rounded-xl border-2 border-secondary-300 px-4 py-3 font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500">
+            <select
+              value={selectedCompanyId || ''}
+              onChange={(event) => setSelectedCompanyId(event.target.value ? Number(event.target.value) : null)}
+              className="flex-1 rounded-xl border-2 border-secondary-300 px-4 py-3 font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500"
+            >
+              {companies.length === 0 && <option value="">Sin empresas disponibles</option>}
               {companies.map((company) => (
                 <option key={company.id} value={company.id}>
                   {company.legal_name}
@@ -248,7 +299,7 @@ export default function ReportesPage() {
         <div className="rounded-xl border-2 border-primary-500/20 bg-white p-6 shadow-md">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-lg font-bold text-dark-DEFAULT">Catalogo de reportes</h2>
+              <h2 className="text-lg font-bold text-dark-DEFAULT">Catálogo de reportes</h2>
               <p className="mt-1 text-sm text-dark-light">Selecciona el tipo y genera un snapshot descargable.</p>
             </div>
             {isLoading && <Loader2 className="h-5 w-5 animate-spin text-primary-500" />}
@@ -265,7 +316,7 @@ export default function ReportesPage() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   {item.formats.map((format) => (
                     <span key={format} className="rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-bold text-primary-700">
-                      {format.toUpperCase()}
+                      {formatReportFormatLabel(format)}
                     </span>
                   ))}
                 </div>
@@ -276,26 +327,26 @@ export default function ReportesPage() {
 
         <div className="rounded-xl border-2 border-primary-500/20 bg-white p-6 shadow-md">
           <div className="mb-4">
-            <h2 className="text-lg font-bold text-dark-DEFAULT">Ultimo preview</h2>
+            <h2 className="text-lg font-bold text-dark-DEFAULT">Último preview</h2>
             <p className="mt-1 text-sm text-dark-light">Consulta resumen y primeras filas del reporte seleccionado.</p>
           </div>
 
           {!previewData ? (
             <div className="rounded-2xl border-2 border-dashed border-secondary-300 bg-secondary-100 p-10 text-center">
               <BarChart3 className="mx-auto mb-4 h-12 w-12 text-dark-light opacity-60" />
-              <p className="font-semibold text-dark-DEFAULT">Todavia no has seleccionado un reporte</p>
+              <p className="font-semibold text-dark-DEFAULT">Todavía no has seleccionado un reporte</p>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="rounded-2xl border-2 border-primary-500/15 bg-primary-50 p-4">
-                <p className="text-lg font-bold text-dark-DEFAULT">{previewData?.report?.report_name || previewData?.report_name || 'Report preview'}</p>
+                <p className="text-lg font-bold text-dark-DEFAULT">{previewData?.report?.report_name || previewData?.report_name || 'Preview de reporte'}</p>
                 <p className="mt-1 text-sm text-dark-light">Creado: {formatDateTime(previewData?.report?.created_at || previewData?.created_at || new Date().toISOString())}</p>
               </div>
 
               <div className="grid gap-3 md:grid-cols-2">
                 {Object.entries(previewSummary || {}).filter(([, value]) => !Array.isArray(value)).slice(0, 6).map(([key, value]) => (
                   <div key={key} className="rounded-xl border border-primary-500/20 bg-white p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">{key.replaceAll('_', ' ')}</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">{formatReportSummaryLabel(key)}</p>
                     <p className="mt-1 font-bold text-dark-DEFAULT">{formatSummaryValue(key, value)}</p>
                   </div>
                 ))}
@@ -335,14 +386,14 @@ export default function ReportesPage() {
             <p className="mt-1 text-sm text-dark-light">Snapshots guardados por empresa y listos para descargar.</p>
           </div>
           {stats.last_generated_at && (
-            <p className="text-sm font-semibold text-dark-light">Ultimo: {formatDateTime(stats.last_generated_at)}</p>
+            <p className="text-sm font-semibold text-dark-light">Último: {formatDateTime(stats.last_generated_at)}</p>
           )}
         </div>
 
         {history.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-secondary-300 bg-secondary-100 p-10 text-center">
             <FileSpreadsheet className="mx-auto mb-4 h-12 w-12 text-dark-light opacity-60" />
-            <p className="font-semibold text-dark-DEFAULT">Aun no tienes reportes guardados</p>
+            <p className="font-semibold text-dark-DEFAULT">Aún no tienes reportes guardados</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -351,10 +402,10 @@ export default function ReportesPage() {
                 <div>
                   <p className="font-bold text-dark-DEFAULT">{report.report_name || report.report_type}</p>
                   <p className="mt-1 text-sm text-dark-light">
-                    {report.format?.toUpperCase()} - {report.row_count || 0} fila(s) - {formatDateTime(report.created_at)}
+                    {formatReportFormatLabel(report.format)} - {report.row_count || 0} fila(s) - {formatDateTime(report.created_at)}
                   </p>
                   <p className="mt-1 text-sm text-dark-light">
-                    Periodo: {report.period_start ? formatDate(report.period_start) : 'Sin inicio'} - {report.period_end ? formatDate(report.period_end) : 'Sin cierre'}
+                    Período: {report.period_start ? formatDate(report.period_start) : 'Sin inicio'} - {report.period_end ? formatDate(report.period_end) : 'Sin cierre'}
                   </p>
                 </div>
 

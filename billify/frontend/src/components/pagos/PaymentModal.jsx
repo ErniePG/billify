@@ -17,6 +17,7 @@ const buildFormState = (invoice) => ({
 
 export default function PaymentModal({
   companyId,
+  currency = 'RD$',
   receivables,
   defaultInvoice,
   onClose,
@@ -149,7 +150,7 @@ export default function PaymentModal({
                 >
                   {availableReceivables.map((invoice) => (
                     <option key={invoice.id} value={invoice.id}>
-                      {invoice.invoice_number} - {invoice.customers?.name} - {formatCurrency(invoice.pending_balance)}
+                      {invoice.invoice_number} - {invoice.customers?.name} - {formatCurrency(invoice.pending_balance, currency)}
                     </option>
                   ))}
                 </select>
@@ -176,19 +177,19 @@ export default function PaymentModal({
                     <div className="rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Total</p>
                       <p className="mt-1 text-lg font-bold text-dark-DEFAULT">
-                        {formatCurrency(selectedReceivable.total)}
+                        {formatCurrency(selectedReceivable.total, currency)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pagado</p>
                       <p className="mt-1 text-lg font-bold text-green-600">
-                        {formatCurrency(selectedReceivable.total_paid)}
+                        {formatCurrency(selectedReceivable.total_paid, currency)}
                       </p>
                     </div>
                     <div className="col-span-2 rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Balance pendiente</p>
                       <p className="mt-1 text-2xl font-bold text-yellow-600">
-                        {formatCurrency(selectedReceivable.pending_balance)}
+                        {formatCurrency(selectedReceivable.pending_balance, currency)}
                       </p>
                     </div>
                   </div>

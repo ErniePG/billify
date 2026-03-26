@@ -333,9 +333,8 @@ class InvoiceService:
                 'p_branch_id': branch_id
             }).execute()
             invoice_number = num_result.data
-            parts = invoice_number.split('-')
-            prefix = parts[0]
-            number = int(parts[1])
+            prefijo, numero = invoice_number.split('-', 1)
+            numero = int(numero)
         except Exception as e:
             raise ValueError(f'Error generating invoice number: {str(e)}')
 
@@ -356,8 +355,8 @@ class InvoiceService:
             'branch_id': branch_id,
             'customer_id': customer_id,
             'invoice_number': invoice_number,
-            'prefix': prefix,
-            'number': number,
+            'prefijo': prefijo,
+            'numero': numero,
             'issue_date': issue_date,
             'due_date': due_date,
             'subtotal': invoice_totals['subtotal'],
