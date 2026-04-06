@@ -1,5 +1,6 @@
 """Authentication and authorization middleware."""
 
+import os
 import time
 from datetime import datetime
 from functools import wraps
@@ -13,6 +14,7 @@ from app.core.supabase import get_supabase_client, reset_supabase_client
 _TOKEN_CACHE_TTL_SECONDS = 300
 _token_cache = {}
 _token_cache_lock = Lock()
+_SUPER_ADMIN_EMAIL = os.getenv('SUPER_ADMIN_EMAIL', 'erniepichardog@gmail.com').strip().lower()
 
 
 def _read_auth_user_value(auth_user, key, default=None):
@@ -55,6 +57,13 @@ def _build_profile_from_auth_user(auth_user):
     profile['updated_at'] = created_at
 
     return profile
+
+
+def _is_super_admin(user):
+    """Check whether a user should be treated as global super admin."""
+
+    email = str((user or {}).get('email') or '').strip().lower()
+    return bool((user or {}).get('is_super_admin')) or email == _SUPER_ADMIN_EMAIL
 
 
 def _ensure_public_user_profile(auth_user):
@@ -106,9 +115,11 @@ def _get_cached_user(token):
 
 
 def _set_cached_user(token, user):
+    normalized_user = dict(user)
+    normalized_user['is_super_admin'] = _is_super_admin(normalized_user)
     with _token_cache_lock:
         _token_cache[token] = {
-            'user': dict(user),
+            'user': normalized_user,
             'expires_at': time.monotonic() + _TOKEN_CACHE_TTL_SECONDS,
         }
 
@@ -165,6 +176,7 @@ def token_required(f):
 
         cached_user = _get_cached_user(token)
         if cached_user:
+            cached_user['is_super_admin'] = _is_super_admin(cached_user)
             request.user = cached_user
             return f(*args, **kwargs)
 
@@ -173,6 +185,7 @@ def token_required(f):
             if not user:
                 return jsonify({'error': 'Invalid token'}), 401
 
+            user['is_super_admin'] = _is_super_admin(user)
             _set_cached_user(token, user)
             request.user = user
             return f(*args, **kwargs)
@@ -195,7 +208,7 @@ def super_admin_required(f):
     @wraps(f)
     @token_required
     def decorated(*args, **kwargs):
-        if not request.user.get('is_super_admin'):
+        if not _is_super_admin(request.user):
             return jsonify({
                 'error': 'Forbidden',
                 'message': 'Only the Super Administrator can perform this action',
@@ -214,7 +227,7 @@ def admin_required(f):
     def decorated(*args, **kwargs):
         supabase = get_supabase_client()
 
-        if request.user.get('is_super_admin'):
+        if _is_super_admin(request.user):
             return f(*args, **kwargs)
 
         if not request.user.get('rol_id'):
@@ -250,7 +263,7 @@ def empresa_admin_required(company_id_param='company_id'):
         def decorated(*args, **kwargs):
             supabase = get_supabase_client()
 
-            if request.user.get('is_super_admin'):
+            if _is_super_admin(request.user):
                 return f(*args, **kwargs)
 
             company_id = kwargs.get(company_id_param)
@@ -303,7 +316,7 @@ def company_member_required(company_id_param='company_id'):
         def decorated(*args, **kwargs):
             supabase = get_supabase_client()
 
-            if request.user.get('is_super_admin'):
+            if _is_super_admin(request.user):
                 return f(*args, **kwargs)
 
             company_id = kwargs.get(company_id_param)

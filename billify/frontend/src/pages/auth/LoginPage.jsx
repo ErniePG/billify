@@ -5,7 +5,6 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import toast from 'react-hot-toast'
 import { Mail, Lock, LogIn, Eye, EyeOff } from 'lucide-react'
-import { empresasApi } from '../../hooks/useApi'
 import { useAuthStore } from '../../store/authStore'
 
 const loginSchema = z.object({
@@ -28,37 +27,12 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
   })
 
-  const resolvePostLoginRoute = async () => {
-    const intendedPath = location.state?.from?.pathname
-    if (intendedPath) return intendedPath
-
-    try {
-      const result = await empresasApi.getAll()
-      const companies = result.data || []
-
-      if (!result.success) {
-        throw new Error(result.error || 'No se pudieron cargar las empresas')
-      }
-
-      if (companies.length === 0) {
-        toast('Empieza creando tu primera empresa para comenzar a facturar.')
-        return '/app/empresas'
-      }
-    } catch (error) {
-      console.error('Error resolving post-login route:', error)
-    }
-
-    return '/app/dashboard'
-  }
-
   const onSubmit = async (data) => {
     setIsLoading(true)
     try {
       await signIn(data.email, data.password)
       toast.success('¡Bienvenido a Billify!')
-
-      const nextRoute = await resolvePostLoginRoute()
-      navigate(nextRoute, { replace: true })
+      navigate(location.state?.from?.pathname || '/app', { replace: true })
     } catch (error) {
       console.error('Login error:', error)
       toast.error(error.message || 'Error al iniciar sesión')
@@ -80,10 +54,15 @@ export default function LoginPage() {
           {/* Logo & Brand */}
           <div className="mb-10 text-center">
             <img
-              src="/billify-logo.png"
+              src="/branding/billify-logo.png"
               alt="Billify"
-              className="h-24 w-auto mx-auto drop-shadow-md mb-2"
+              className="h-44 sm:h-48 w-auto max-w-[360px] mx-auto drop-shadow-md mb-3"
               onError={(e) => {
+                if (!e.target.dataset.fallbackTried) {
+                  e.target.dataset.fallbackTried = 'true'
+                  e.target.src = '/billify-logo.png'
+                  return
+                }
                 e.target.style.display = 'none'
                 e.target.nextSibling.style.display = 'block'
               }}

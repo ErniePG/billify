@@ -5,6 +5,7 @@ Usa ReportLab para crear PDFs con el diseño Sunflower de Billify.
 """
 
 import io
+from pathlib import Path
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
@@ -12,7 +13,7 @@ from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_RIGHT, TA_CENTER
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image
 )
 
 from app.models.CompanySetting import CompanySetting
@@ -27,6 +28,11 @@ COLOR_DARK_LIGHT = HexColor('#555555')   # Gris oscuro
 COLOR_LIGHT_BG   = HexColor('#FFFBEB')   # Fondo amarillo muy claro
 COLOR_BORDER     = HexColor('#E5D200')   # Borde dorado
 COLOR_GRAY       = HexColor('#9CA3AF')   # Texto secundario
+APP_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = APP_DIR.parent.parent
+BRANDING_DIR = APP_DIR / 'assets' / 'branding'
+FRONTEND_BRANDING_DIR = PROJECT_DIR / 'frontend' / 'public' / 'branding'
+LEGACY_FRONTEND_PUBLIC_DIR = PROJECT_DIR / 'frontend' / 'public'
 
 
 # ============================================================
@@ -47,6 +53,35 @@ class InvoicePDFService:
         self.currency = 'RD$'
         self.tax_rate = 18.0
         self.invoice_footer = 'Gracias por confiar en Billify.'
+
+    def _build_brand_logo(self):
+        """Carga el logo principal desde backend o frontend para reutilizar branding."""
+        candidate_paths = []
+        for filename in ('billify-logo.png', 'billify-logo.jpg', 'billify-logo.jpeg'):
+            candidate_paths.extend([
+                FRONTEND_BRANDING_DIR / filename,
+                BRANDING_DIR / filename,
+                LEGACY_FRONTEND_PUBLIC_DIR / filename,
+            ])
+
+        for logo_path in candidate_paths:
+            if not logo_path.exists():
+                continue
+
+            try:
+                logo = Image(str(logo_path))
+            except Exception:
+                continue
+
+            max_width = 2.55 * inch
+            max_height = 0.92 * inch
+            scale = min(max_width / logo.imageWidth, max_height / logo.imageHeight)
+            logo.drawWidth = logo.imageWidth * scale
+            logo.drawHeight = logo.imageHeight * scale
+            logo.hAlign = 'LEFT'
+            return logo
+
+        return None
 
     def generate(self, invoice: dict) -> bytes:
         """
@@ -117,27 +152,32 @@ class InvoicePDFService:
         # Estilos
         company_name_style = ParagraphStyle(
             'co_name', fontSize=18, fontName='Helvetica-Bold',
-            textColor=COLOR_DARK, spaceAfter=3
+            textColor=COLOR_DARK, leading=22, spaceAfter=4
         )
         co_detail_style = ParagraphStyle(
             'co_detail', fontSize=9, fontName='Helvetica',
-            textColor=COLOR_DARK_LIGHT, spaceAfter=1
+            textColor=COLOR_DARK_LIGHT, leading=12, spaceAfter=2
         )
         invoice_title_style = ParagraphStyle(
             'inv_title', fontSize=22, fontName='Helvetica-Bold',
-            textColor=COLOR_PRIMARY, alignment=TA_RIGHT
+            textColor=COLOR_PRIMARY, alignment=TA_RIGHT, leading=24
         )
         invoice_num_style = ParagraphStyle(
             'inv_num', fontSize=13, fontName='Helvetica-Bold',
-            textColor=COLOR_DARK, alignment=TA_RIGHT
+            textColor=COLOR_DARK, alignment=TA_RIGHT, leading=16
         )
         status_style = ParagraphStyle(
             'status', fontSize=10, fontName='Helvetica-Bold',
-            textColor=HexColor(status_hex), alignment=TA_RIGHT
+            textColor=HexColor(status_hex), alignment=TA_RIGHT, leading=12
         )
 
         # Columna izquierda — datos empresa
-        left = [Paragraph(company.get('legal_name', 'Empresa'), company_name_style)]
+        left = []
+        brand_logo = self._build_brand_logo()
+        if brand_logo:
+            left.extend([brand_logo, Spacer(1, 8)])
+
+        left.append(Paragraph(company.get('legal_name', 'Empresa'), company_name_style))
         if company.get('rnc'):
             left.append(Paragraph(f"RNC: {company['rnc']}", co_detail_style))
         if company.get('address'):
@@ -148,19 +188,34 @@ class InvoicePDFService:
             left.append(Paragraph(company['email'], co_detail_style))
 
         # Columna derecha — número de factura y estado
-        right = [
-            Paragraph('FACTURA', invoice_title_style),
-            Paragraph(invoice_number, invoice_num_style),
-            Spacer(1, 4),
-            Paragraph(status_label, status_style),
-        ]
+        right = Table(
+            [[Paragraph('FACTURA', invoice_title_style)],
+             [Paragraph(invoice_number, invoice_num_style)],
+             [Paragraph(status_label, status_style)]],
+            colWidths=[2.15 * inch]
+        )
+        right.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (-1, -1), 'RIGHT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (0, 0), 0),
+            ('BOTTOMPADDING', (0, 0), (0, 0), 0),
+            ('TOPPADDING', (0, 1), (0, 1), 0),
+            ('BOTTOMPADDING', (0, 1), (0, 1), 8),
+            ('TOPPADDING', (0, 2), (0, 2), 0),
+            ('BOTTOMPADDING', (0, 2), (0, 2), 0),
+        ]))
 
         header_table = Table(
             [[left, right]],
-            colWidths=[3.8 * inch, 3.0 * inch]
+            colWidths=[4.55 * inch, 2.25 * inch]
         )
         header_table.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('LEFTPADDING', (1, 0), (1, 0), 18),
             ('TOPPADDING', (0, 0), (-1, -1), 0),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
         ]))

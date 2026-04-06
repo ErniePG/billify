@@ -107,8 +107,24 @@ class ReportAccessService:
         if user.get('is_super_admin'):
             return membership
 
-        if not membership or membership.get('company_role') not in CompanyRoles.INVOICE_ROLES:
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.REPORT_ROLES:
             raise PermissionError('You do not have permission to generate reports')
+
+        return membership
+
+    def ensure_report_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
+        """
+        Verifica acceso suficiente para consultar o descargar reportes.
+        """
+        membership = self.ensure_company_access(user, company_id)
+
+        if user.get('is_super_admin'):
+            return membership
+
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.REPORT_ROLES:
+            raise PermissionError('You do not have permission to access reports')
 
         return membership
 
@@ -1201,7 +1217,7 @@ class ReportService:
         """
         Retorna historial de reportes por empresa.
         """
-        self.access.ensure_company_access(user, company_id)
+        self.access.ensure_report_access(user, company_id)
         try:
             return self.report_model.list_by_company(company_id, limit)
         except APIError as error:
@@ -1217,7 +1233,7 @@ class ReportService:
         if not report:
             raise ValueError('Report not found')
 
-        self.access.ensure_company_access(user, int(report['company_id']))
+        self.access.ensure_report_access(user, int(report['company_id']))
         return report
 
     def generate_report(self, user: dict[str, Any], raw_data: dict[str, Any] | None) -> dict[str, Any]:
@@ -1268,7 +1284,7 @@ class ReportService:
         Retorna estadisticas globales del modulo.
         """
         filters = self.parse_filters(raw_filters, require_report_type=False)
-        self.access.ensure_company_access(user, filters.company_id)
+        self.access.ensure_report_access(user, filters.company_id)
 
         invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
         payment_rows = self._fetch_payment_rows(filters)

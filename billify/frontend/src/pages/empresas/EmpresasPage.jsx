@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { 
+import {
   Plus, 
   Search, 
   Building2, 
@@ -19,10 +19,19 @@ import toast from 'react-hot-toast'
 import EmpresaModal from '../../components/empresas/EmpresaModal'
 import MiembrosModal from '../../components/empresas/MiembrosModal'
 import SucursalesModal from '../../components/empresas/SucursalesModal'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
+import { getCompanyAccess, resolveCompanyRole } from '../../utils/companyPermissions'
+import { formatCompanyRole } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 export default function EmpresasPage() {
+  const {
+    activeCompanyId,
+    isSuperAdmin,
+    refreshCompanies,
+    setActiveCompanyId,
+  } = useCompanyScope()
   const [empresas, setEmpresas] = useState([])
   const [searchTerm, setSearchTerm] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -69,6 +78,7 @@ export default function EmpresasPage() {
       if (result.success) {
         toast.success('Empresa desactivada exitosamente')
         fetchEmpresas()
+        refreshCompanies()
       } else {
         throw new Error(result.error)
       }
@@ -81,6 +91,8 @@ export default function EmpresasPage() {
   const handleEdit = (empresa) => { setSelectedEmpresa(empresa); setIsModalOpen(true) }
   const handleGestionarMiembros = (empresa) => { setEmpresaSeleccionada(empresa); setIsMiembrosModalOpen(true) }
   const handleGestionarSucursales = (empresa) => { setEmpresaParaSucursales(empresa); setIsSucursalesModalOpen(true) }
+  const getEmpresaAccess = (empresa) =>
+    getCompanyAccess(resolveCompanyRole(empresa, isSuperAdmin), { isSuperAdmin })
 
   // Filtrar usando los nuevos nombres de columnas (legal_name, trade_name)
   const filteredEmpresas = empresas.filter(empresa =>
@@ -169,7 +181,14 @@ export default function EmpresasPage() {
               </div>
             </div>
           ) : (
-            filteredEmpresas.map((empresa) => (
+            filteredEmpresas.map((empresa) => {
+              const access = getEmpresaAccess(empresa)
+              const canManageCompany = access.can('manage_company')
+              const canManageMembers = access.can('manage_members')
+              const canManageBranches = access.can('manage_branches')
+              const canDeleteCompany = Boolean(empresa.is_owner || isSuperAdmin)
+
+              return (
               <div key={empresa.id} className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6 hover:shadow-xl transition-all">
                 <div className="flex flex-col lg:flex-row items-start justify-between gap-4">
                   <div className="flex items-start space-x-4 flex-1 w-full">
@@ -210,6 +229,9 @@ export default function EmpresasPage() {
                         <span className={`px-2 py-1 rounded text-xs font-bold ${empresa.tax_regime === 'Normal' ? 'bg-primary-100 text-dark-DEFAULT border border-primary-500' : 'bg-secondary-200 text-dark-DEFAULT border border-secondary-400'}`}>
                           {empresa.tax_regime}
                         </span>
+                        <span className="px-2 py-1 rounded text-xs font-bold bg-dark-DEFAULT text-white">
+                          Mi rol: {formatCompanyRole(empresa.is_owner ? 'owner' : empresa.my_role)}
+                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -243,22 +265,33 @@ export default function EmpresasPage() {
 
                   {/* Acciones */}
                   <div className="flex lg:flex-col gap-2 w-full lg:w-auto">
-                    <button onClick={() => handleGestionarSucursales(empresa)} className="flex-1 lg:flex-none p-2 bg-secondary-500 hover:bg-secondary-600 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px]">
+                    <button
+                      onClick={() => setActiveCompanyId(empresa.id)}
+                      className={`flex-1 lg:flex-none p-2 font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] ${
+                        Number(activeCompanyId) === Number(empresa.id)
+                          ? 'bg-dark-DEFAULT text-white'
+                          : 'bg-white border border-secondary-300 text-dark-DEFAULT hover:border-primary-500'
+                      }`}
+                    >
+                      <Building2 className="h-4 w-4" />
+                      <span className="text-sm">{Number(activeCompanyId) === Number(empresa.id) ? 'Activa' : 'Usar'}</span>
+                    </button>
+                    <button onClick={() => handleGestionarSucursales(empresa)} disabled={!canManageBranches} className="flex-1 lg:flex-none p-2 bg-secondary-500 hover:bg-secondary-600 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] disabled:cursor-not-allowed disabled:opacity-40">
                       <Store className="h-4 w-4" /><span className="text-sm">Sucursales</span>
                     </button>
-                    <button onClick={() => handleGestionarMiembros(empresa)} className="flex-1 lg:flex-none p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px]">
+                    <button onClick={() => handleGestionarMiembros(empresa)} disabled={!canManageMembers} className="flex-1 lg:flex-none p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] disabled:cursor-not-allowed disabled:opacity-40">
                       <Users className="h-4 w-4" /><span className="text-sm">Equipo</span>
                     </button>
-                    <button onClick={() => handleEdit(empresa)} className="flex-1 lg:flex-none p-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px]">
+                    <button onClick={() => handleEdit(empresa)} disabled={!canManageCompany} className="flex-1 lg:flex-none p-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] disabled:cursor-not-allowed disabled:opacity-40">
                       <Edit className="h-4 w-4" /><span className="text-sm">Editar</span>
                     </button>
-                    <button onClick={() => handleDelete(empresa.id)} disabled={!empresa.is_active} className="flex-1 lg:flex-none p-2 bg-red-500 hover:bg-red-600 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] disabled:opacity-40">
+                    <button onClick={() => handleDelete(empresa.id)} disabled={!empresa.is_active || !canDeleteCompany} className="flex-1 lg:flex-none p-2 bg-red-500 hover:bg-red-600 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[100px] disabled:opacity-40">
                       <Trash2 className="h-4 w-4" /><span className="text-sm">Eliminar</span>
                     </button>
                   </div>
                 </div>
               </div>
-            ))
+            )})
           )}
         </div>
       )}
@@ -268,7 +301,15 @@ export default function EmpresasPage() {
         isOpen={isModalOpen}
         onClose={() => { setIsModalOpen(false); setSelectedEmpresa(null) }}
         empresa={selectedEmpresa}
-        onSuccess={() => { fetchEmpresas(); setIsModalOpen(false); setSelectedEmpresa(null) }}
+        onSuccess={(company) => {
+          fetchEmpresas()
+          refreshCompanies(company?.id || null)
+          if (company?.id) {
+            setActiveCompanyId(company.id)
+          }
+          setIsModalOpen(false)
+          setSelectedEmpresa(null)
+        }}
       />
 
       {/* Modal Miembros */}
@@ -284,7 +325,7 @@ export default function EmpresasPage() {
       {isSucursalesModalOpen && empresaParaSucursales && (
         <SucursalesModal
           empresa={empresaParaSucursales}
-          onClose={() => { setIsSucursalesModalOpen(false); setEmpresaParaSucursales(null); fetchEmpresas() }}
+          onClose={() => { setIsSucursalesModalOpen(false); setEmpresaParaSucursales(null); fetchEmpresas(); refreshCompanies() }}
         />
       )}
     </div>

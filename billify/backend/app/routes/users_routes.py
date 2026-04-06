@@ -8,9 +8,7 @@ from flask import Blueprint, request, jsonify
 import os
 from supabase import create_client
 from app.middleware.permissions_middleware import (
-    token_required,
     super_admin_required,
-    admin_required
 )
 
 users_bp = Blueprint('users', __name__)
@@ -178,7 +176,7 @@ class UserController:
 # ============================================================
 
 @users_bp.route('/users', methods=['GET'])
-@token_required
+@super_admin_required
 def list_users():
     """GET /api/users — Lista todos los usuarios del sistema."""
     try:
@@ -193,7 +191,7 @@ def list_users():
 
 
 @users_bp.route('/users/<uuid:user_id>', methods=['GET'])
-@token_required
+@super_admin_required
 def get_user(user_id):
     """GET /api/users/:id — Obtiene un usuario específico."""
     try:
@@ -207,7 +205,7 @@ def get_user(user_id):
 
 
 @users_bp.route('/users/<uuid:user_id>', methods=['PUT'])
-@token_required
+@super_admin_required
 def update_user(user_id):
     """PUT /api/users/:id — Actualiza datos de un usuario."""
     try:
@@ -252,7 +250,7 @@ def assign_role(user_id):
 
 
 @users_bp.route('/users/<user_id>/toggle', methods=['PUT'])
-@admin_required
+@super_admin_required
 def toggle_user(user_id):
     """PUT /api/users/:id/toggle — Activa o desactiva un usuario."""
     try:
@@ -273,7 +271,7 @@ def toggle_user(user_id):
 
 
 @users_bp.route('/roles', methods=['GET'])
-@token_required
+@super_admin_required
 def list_roles():
     """GET /api/roles — Lista todos los roles disponibles."""
     try:
@@ -285,7 +283,7 @@ def list_roles():
 
 
 @users_bp.route('/roles/<int:role_id>/permissions', methods=['GET'])
-@token_required
+@super_admin_required
 def get_role_permissions(role_id):
     """GET /api/roles/:id/permissions — Permisos de un rol."""
     try:

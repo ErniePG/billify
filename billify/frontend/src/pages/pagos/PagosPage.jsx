@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Banknote,
   Building2,
@@ -16,9 +17,13 @@ import {
 import toast from 'react-hot-toast'
 
 import PaymentModal from '../../components/pagos/PaymentModal'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
-import { empresasApi, pagosApi } from '../../hooks/useApi'
-import { useAuthStore } from '../../store/authStore'
+import {
+  invalidatePaymentWorkspace,
+  usePaymentsListQuery,
+  usePaymentsOverviewQuery,
+} from '../../hooks/useWorkspaceQueries'
 import { formatCurrency, formatDate, formatPaymentMethod } from '../../utils/formatters'
 
 const emptyStats = {
@@ -63,15 +68,12 @@ const getPaymentStatusLabel = (status) => {
 }
 
 export default function PagosPage() {
-  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const {
+    activeCompany,
+    activeCompanyId: selectedCompanyId,
+  } = useCompanyScope()
 
-  const [companies, setCompanies] = useState([])
-  const [selectedCompanyId, setSelectedCompanyId] = useState(null)
-  const [payments, setPayments] = useState([])
-  const [stats, setStats] = useState(emptyStats)
-  const [receivables, setReceivables] = useState([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [isLoadingOverview, setIsLoadingOverview] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('all')
   const [dateFrom, setDateFrom] = useState('')
@@ -80,101 +82,44 @@ export default function PagosPage() {
   const [selectedInvoice, setSelectedInvoice] = useState(null)
   const { companySettings } = useCompanySettings(selectedCompanyId)
   const currency = companySettings.currency
+  const deferredSearchTerm = useDeferredValue(searchTerm)
+  const paymentFilters = useMemo(
+    () => ({
+      search: deferredSearchTerm.trim() || undefined,
+      payment_method: paymentMethodFilter,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+    }),
+    [dateFrom, dateTo, deferredSearchTerm, paymentMethodFilter]
+  )
+  const {
+    data: paymentsOverview,
+    isLoading: isLoadingOverview,
+    isFetching: isFetchingOverview,
+    error: overviewError,
+  } = usePaymentsOverviewQuery(selectedCompanyId)
+  const {
+    data: payments = [],
+    isLoading,
+    isFetching,
+    error: paymentsError,
+  } = usePaymentsListQuery(selectedCompanyId, paymentFilters)
+  const stats = { ...emptyStats, ...(paymentsOverview?.stats || {}) }
+  const receivables = paymentsOverview?.receivables || []
 
   useEffect(() => {
-    const fetchCompanies = async () => {
-      try {
-        const result = await empresasApi.getAll()
-        if (result.success && result.data?.length > 0) {
-          setCompanies(result.data)
-          const defaultId = user?.company_id || result.data[0].id
-          setSelectedCompanyId(defaultId)
-        }
-      } catch (error) {
-        console.error('Error loading companies:', error)
-        toast.error('Error al cargar empresas')
-      }
-    }
+    if (!overviewError) return
 
-    fetchCompanies()
-  }, [user])
+    console.error('Error loading payment overview:', overviewError)
+    toast.error(overviewError.message || 'Error al cargar resumen de pagos')
+  }, [overviewError])
 
   useEffect(() => {
-    if (!selectedCompanyId) return
-    loadOverview()
-  }, [selectedCompanyId])
+    if (!paymentsError) return
 
-  useEffect(() => {
-    if (!selectedCompanyId) return
-
-    const timeout = setTimeout(() => {
-      loadPayments()
-    }, 350)
-
-    return () => clearTimeout(timeout)
-  }, [selectedCompanyId, searchTerm, paymentMethodFilter, dateFrom, dateTo])
-
-  const loadOverview = async () => {
-    if (!selectedCompanyId) return
-
-    setIsLoadingOverview(true)
-    try {
-      const [statsResult, receivablesResult] = await Promise.allSettled([
-        pagosApi.getStats(selectedCompanyId),
-        pagosApi.getReceivables(selectedCompanyId),
-      ])
-
-      if (statsResult.status === 'fulfilled') {
-        if (!statsResult.value.success) {
-          throw new Error(statsResult.value.error || 'Error loading stats')
-        }
-        setStats({ ...emptyStats, ...(statsResult.value.data || {}) })
-      }
-
-      if (receivablesResult.status === 'fulfilled') {
-        if (!receivablesResult.value.success) {
-          throw new Error(receivablesResult.value.error || 'Error loading receivables')
-        }
-        setReceivables(receivablesResult.value.data || [])
-      }
-
-      if (statsResult.status === 'rejected') {
-        throw statsResult.reason
-      }
-
-      if (receivablesResult.status === 'rejected') {
-        throw receivablesResult.reason
-      }
-    } catch (error) {
-      console.error('Error loading payment overview:', error)
-      toast.error(error.message || 'Error al cargar resumen de pagos')
-    } finally {
-      setIsLoadingOverview(false)
-    }
-  }
-
-  const loadPayments = async () => {
-    if (!selectedCompanyId) return
-
-    setIsLoading(true)
-    try {
-      const result = await pagosApi.getAll(selectedCompanyId, {
-        search: searchTerm || undefined,
-        payment_method: paymentMethodFilter,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
-      })
-
-      if (!result.success) throw new Error(result.error || 'Error loading payments')
-
-      setPayments(result.data || [])
-    } catch (error) {
-      console.error('Error loading payments:', error)
-      toast.error(error.message || 'Error al cargar pagos')
-    } finally {
-      setIsLoading(false)
-    }
-  }
+    console.error('Error loading payments:', paymentsError)
+    toast.error(paymentsError.message || 'Error al cargar pagos')
+  }, [paymentsError])
 
   const handleCreate = (invoice = null) => {
     if (!selectedCompanyId) {
@@ -194,7 +139,7 @@ export default function PagosPage() {
   const handleModalSuccess = async () => {
     setIsModalOpen(false)
     setSelectedInvoice(null)
-    await Promise.all([loadOverview(), loadPayments()])
+    await invalidatePaymentWorkspace(queryClient, selectedCompanyId)
   }
 
   const statCards = [
@@ -244,22 +189,18 @@ export default function PagosPage() {
         </div>
       </div>
 
-      <div className="rounded-xl border-2 border-primary-500/20 bg-white p-4 shadow-md">
-        <div className="flex items-center space-x-3">
-          <Building2 className="h-5 w-5 flex-shrink-0 text-primary-500" />
-          <label className="whitespace-nowrap text-sm font-semibold text-dark-light">Empresa:</label>
-          <select
-            value={selectedCompanyId || ''}
-            onChange={(event) => setSelectedCompanyId(Number(event.target.value))}
-            className="flex-1 rounded-lg border-2 border-secondary-300 px-3 py-2 font-semibold text-dark-DEFAULT focus:outline-none focus:ring-2 focus:ring-primary-500"
-          >
-            {companies.length === 0 && <option value="">Cargando empresas...</option>}
-            {companies.map((company) => (
-              <option key={company.id} value={company.id}>
-                {company.legal_name}
-              </option>
-            ))}
-          </select>
+      <div className="rounded-xl border border-primary-500/15 bg-primary-50/80 p-4 shadow-sm">
+        <div className="flex items-start space-x-3">
+          <Building2 className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary-500" />
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+            <p className="mt-2 font-bold text-dark-DEFAULT">
+              {activeCompany?.trade_name || activeCompany?.legal_name || 'Sin empresa'}
+            </p>
+            <p className="mt-1 text-sm text-dark-light">
+              Los balances, cobros e historial se calculan con esta empresa. Cámbiala desde el selector global si necesitas otro contexto.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -553,6 +494,15 @@ export default function PagosPage() {
           </div>
         </div>
       )}
+
+      {(isFetching || isFetchingOverview) && !isLoading && !isLoadingOverview ? (
+        <div className="flex justify-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-primary-500/20 bg-primary-50 px-4 py-2 text-sm font-semibold text-primary-700">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Actualizando cobros...</span>
+          </div>
+        </div>
+      ) : null}
 
       {isModalOpen && (
         <PaymentModal

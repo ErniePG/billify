@@ -11,6 +11,7 @@ from app.services.invoice_pdf_service import InvoicePDFService
 import os
 from supabase import create_client
 from app.middleware.permissions_middleware import token_required
+from app.utils.constants import CompanyRoles
 from datetime import datetime, date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -173,17 +174,45 @@ class InvoiceService:
     def _check_access(self, user_id, company_id):
         """Verifica que el usuario tenga acceso a la empresa."""
         result = self.supabase.table('company_users') \
-            .select('company_role') \
+            .select('company_role, is_owner') \
             .eq('user_id', user_id) \
             .eq('company_id', company_id) \
             .execute()
         return result.data[0] if result.data else None
 
+    def _ensure_invoice_view_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.INVOICE_VIEW_ROLES:
+            raise PermissionError('You do not have access to invoices in this company')
+        return membership
+
+    def _ensure_invoice_write_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.INVOICE_WRITE_ROLES:
+            raise PermissionError('Your role cannot create invoices in this company')
+        return membership
+
+    def _ensure_void_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.VOID_ROLES:
+            raise PermissionError('Only owner or admin can void invoices')
+        return membership
+
     def list_invoices(self, user, company_id, filters=None):
         """Lista facturas de una empresa con filtros opcionales."""
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], company_id):
-                raise PermissionError('You do not have access to this company')
+        self._ensure_invoice_view_access(user, company_id)
 
         query = self.supabase.table('invoices') \
             .select('''
@@ -207,6 +236,8 @@ class InvoiceService:
                 query = query.lte('issue_date', filters['date_to'])
             if filters.get('search'):
                 query = query.ilike('invoice_number', f'%{filters["search"]}%')
+            if filters.get('limit'):
+                query = query.limit(filters['limit'])
 
         result = query.order('issue_date', desc=True).order('id', desc=True).execute()
         return result.data or []
@@ -230,9 +261,7 @@ class InvoiceService:
 
         invoice = result.data
 
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], invoice['company_id']):
-                raise PermissionError('You do not have access to this invoice')
+        self._ensure_invoice_view_access(user, invoice['company_id'])
 
         # Obtener ítems
         items = self.supabase.table('invoice_items') \
@@ -269,9 +298,7 @@ class InvoiceService:
         items_input = data['items']
 
         # Verificar acceso a la empresa
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], company_id):
-                raise PermissionError('You do not have access to this company')
+        self._ensure_invoice_write_access(user, company_id)
 
         # Validar sucursal
         self.validator.validate_branch(branch_id, company_id)
@@ -422,13 +449,7 @@ class InvoiceService:
 
         invoice = invoice_result.data
 
-        # Verificar acceso y permisos
-        if not user.get('is_super_admin'):
-            membership = self._check_access(user['id'], invoice['company_id'])
-            if not membership:
-                raise PermissionError('You do not have access to this invoice')
-            if membership['company_role'] not in ['owner', 'admin']:
-                raise PermissionError('Only owner or admin can void invoices')
+        self._ensure_void_access(user, invoice['company_id'])
 
         # Validar estado actual
         if invoice['status'] == 'voided':
@@ -460,8 +481,9 @@ class InvoiceService:
 
         return update_result.data[0] if update_result.data else None
 
-    def get_stats(self, company_id):
+    def get_stats(self, user, company_id):
         """Retorna estadísticas de facturas de una empresa."""
+        self._ensure_invoice_view_access(user, company_id)
         result = self.supabase.table('invoices') \
             .select('id, total, status, issue_date') \
             .eq('company_id', company_id) \
@@ -506,7 +528,8 @@ def list_invoices():
             'status': request.args.get('status'),
             'date_from': request.args.get('date_from'),
             'date_to': request.args.get('date_to'),
-            'search': request.args.get('search')
+            'search': request.args.get('search'),
+            'limit': request.args.get('limit', type=int),
         }
         # Limpiar filtros vacíos
         filters = {k: v for k, v in filters.items() if v}
@@ -633,9 +656,11 @@ def stats_invoices():
             return jsonify({'success': False, 'error': 'company_id is required'}), 400
 
         service = InvoiceService()
-        stats = service.get_stats(company_id)
+        stats = service.get_stats(request.user, company_id)
         return jsonify({'success': True, 'data': stats}), 200
 
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
     except Exception as e:
         print(f"❌ Error stats_invoices: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500

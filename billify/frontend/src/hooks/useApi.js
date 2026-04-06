@@ -245,6 +245,7 @@ export const facturasApi = {
     if (filters.date_from) url += `&date_from=${filters.date_from}`
     if (filters.date_to) url += `&date_to=${filters.date_to}`
     if (filters.search) url += `&search=${encodeURIComponent(filters.search)}`
+    if (filters.limit) url += `&limit=${filters.limit}`
     return apiFetch(url, { headers: getHeaders() })
   },
 

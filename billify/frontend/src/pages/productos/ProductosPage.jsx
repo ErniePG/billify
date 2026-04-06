@@ -1,16 +1,27 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Plus, Search, Package, Edit, Trash2,
   DollarSign, TrendingUp, Tag, Upload,
-  X, Loader2, Building2, ChevronDown, Save
+  X, Loader2, Building2, Save, Shield
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
+import { productosApi } from '../../hooks/useApi'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
-import { useAuthStore } from '../../store/authStore'
-import { empresasApi } from '../../hooks/useApi'
+import { invalidateProductWorkspace, useProductsWorkspaceQuery } from '../../hooks/useWorkspaceQueries'
 import { formatCurrency } from '../../utils/formatters'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const EMPTY_PRODUCTS = []
+const EMPTY_CATEGORIES = []
+const EMPTY_PRODUCT_STATS = {
+  total: 0,
+  productos: 0,
+  servicios: 0,
+  valor_total: 0,
+  stock_bajo: 0,
+}
+
 const buildEmptyForm = (defaultTaxRate = 18) => ({
   code: '', name: '', description: '', category_id: '',
   type: 'producto', price: '', cost: '',
@@ -20,15 +31,14 @@ const buildEmptyForm = (defaultTaxRate = 18) => ({
 })
 
 export default function ProductosPage() {
-  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const {
+    activeCompany: empresaActiva,
+    activeCompanyId: empresaSeleccionada,
+    can,
+  } = useCompanyScope()
   const [searchTerm, setSearchTerm] = useState('')
   const [filterTipo, setFilterTipo] = useState('all')
-  const [productos, setProductos] = useState([])
-  const [categorias, setCategorias] = useState([])
-  const [empresas, setEmpresas] = useState([])
-  const [empresaSeleccionada, setEmpresaSeleccionada] = useState(null)
-  const [stats, setStats] = useState({})
-  const [isLoading, setIsLoading] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [productoEditando, setProductoEditando] = useState(null)
   const [uploadingImage, setUploadingImage] = useState(false)
@@ -38,74 +48,26 @@ export default function ProductosPage() {
   const currency = companySettings.currency
   const defaultTaxRate = companySettings.tax_rate || 18
   const [formData, setFormData] = useState(buildEmptyForm())
+  const canManageProducts = can('manage_products')
+  const {
+    data: productsWorkspace,
+    isLoading,
+    isFetching,
+    error,
+  } = useProductsWorkspaceQuery(empresaSeleccionada)
+  const productos = productsWorkspace?.products ?? EMPTY_PRODUCTS
+  const categorias = productsWorkspace?.categories ?? EMPTY_CATEGORIES
+  const stats = productsWorkspace?.stats ?? EMPTY_PRODUCT_STATS
 
-  useEffect(() => { fetchEmpresas() }, [user])
-  useEffect(() => { if (empresaSeleccionada) cargarDatos() }, [empresaSeleccionada])
+  useEffect(() => {
+    if (!error) return
 
-  const fetchEmpresas = async () => {
-    try {
-      const result = await empresasApi.getAll()
-      if (result.success && result.data) {
-        setEmpresas(result.data)
-
-        if (result.data.length > 0) {
-          const defaultCompanyId =
-            result.data.find((empresa) => empresa.id === user?.company_id)?.id ||
-            result.data[0].id
-
-          setEmpresaSeleccionada(defaultCompanyId)
-        } else {
-          setEmpresaSeleccionada(null)
-        }
-      }
-    } catch { toast.error('Error al cargar empresas') }
-  }
-
-  const cargarDatos = async () => {
-    setIsLoading(true)
-    try {
-      await Promise.all([cargarProductos(), cargarCategorias(), cargarStats()])
-    } finally { setIsLoading(false) }
-  }
-
-  const cargarProductos = async () => {
-    const token = localStorage.getItem('token')
-    // Nuevo endpoint: /products con company_id
-    const res = await fetch(`${API_URL}/products?company_id=${empresaSeleccionada}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    const result = await res.json()
-    if (result.success) setProductos(result.data)
-  }
-
-  const cargarCategorias = async () => {
-    const token = localStorage.getItem('token')
-    // Nuevo endpoint: /categories
-    const res = await fetch(`${API_URL}/categories`, { headers: { 'Authorization': `Bearer ${token}` } })
-    const result = await res.json()
-    if (result.success) setCategorias(result.data)
-  }
-
-  const cargarStats = async () => {
-    const token = localStorage.getItem('token')
-    // Nuevo endpoint: /products/stats con company_id
-    const res = await fetch(`${API_URL}/products/stats?company_id=${empresaSeleccionada}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    const result = await res.json()
-    if (result.success) {
-      setStats({
-        total: result.data.total_products || 0,
-        productos: result.data.physical_products || 0,
-        servicios: result.data.services || 0,
-        valor_total: result.data.inventory_value || 0,
-        stock_bajo: result.data.low_stock || 0
-      })
-    }
-  }
+    toast.error(error.message || 'Error al cargar productos')
+  }, [error])
 
   const abrirModal = (producto = null) => {
     if (!empresaSeleccionada) { toast.error('Selecciona una empresa primero'); return }
+    if (!canManageProducts) { toast.error('Tu rol actual no puede gestionar productos en esta empresa'); return }
     if (producto) {
       setProductoEditando(producto)
       // Mapear desde los nuevos nombres de columna del backend
@@ -148,26 +110,19 @@ export default function ProductosPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede gestionar productos en esta empresa')
+      return
+    }
     try {
-      const token = localStorage.getItem('token')
-      // Nuevos endpoints: /products (POST) y /products/:id (PUT)
-      const url = productoEditando
-        ? `${API_URL}/products/${productoEditando.id}`
-        : `${API_URL}/products`
-      const method = productoEditando ? 'PUT' : 'POST'
-
       const body = { ...formData, company_id: empresaSeleccionada }
-
-      const res = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify(body)
-      })
-      const result = await res.json()
+      const result = productoEditando
+        ? await productosApi.update(productoEditando.id, body)
+        : await productosApi.create(body)
       if (result.success) {
         toast.success(productoEditando ? 'Producto actualizado' : 'Producto creado')
         cerrarModal()
-        cargarDatos()
+        await invalidateProductWorkspace(queryClient, empresaSeleccionada)
       } else throw new Error(result.error)
     } catch (error) {
       toast.error(error.message)
@@ -175,16 +130,17 @@ export default function ProductosPage() {
   }
 
   const handleDelete = async (id) => {
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede eliminar productos en esta empresa')
+      return
+    }
     if (!confirm('¿Seguro de eliminar este producto?')) return
     try {
-      const token = localStorage.getItem('token')
-      // Nuevo endpoint: /products/:id
-      const res = await fetch(`${API_URL}/products/${id}`, {
-        method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-      const result = await res.json()
-      if (result.success) { toast.success('Producto eliminado'); cargarDatos() }
+      const result = await productosApi.delete(id)
+      if (result.success) {
+        toast.success('Producto eliminado')
+        await invalidateProductWorkspace(queryClient, empresaSeleccionada)
+      }
       else throw new Error(result.error)
     } catch (error) { toast.error(error.message) }
   }
@@ -194,16 +150,7 @@ export default function ProductosPage() {
     if (!file) return
     setUploadingImage(true)
     try {
-      const token = localStorage.getItem('token')
-      const fd = new FormData()
-      fd.append('file', file)
-      // Nuevo endpoint: /products/upload-image
-      const res = await fetch(`${API_URL}/products/upload-image`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: fd
-      })
-      const result = await res.json()
+      const result = await productosApi.uploadImage(file)
       if (result.success) {
         setFormData(prev => ({ ...prev, image_url: result.data.url }))
         toast.success('Imagen subida')
@@ -220,12 +167,19 @@ export default function ProductosPage() {
   }
 
   // Filtrar usando los nuevos nombres: name, code
-  const productosFiltrados = productos.filter(p => {
-    const matchSearch = p.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        p.code?.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchTipo = filterTipo === 'all' || p.type === filterTipo
-    return matchSearch && matchTipo
-  })
+  const productosFiltrados = useMemo(
+    () =>
+      productos.filter((producto) => {
+        const normalizedSearch = searchTerm.trim().toLowerCase()
+        const matchSearch =
+          !normalizedSearch ||
+          producto.name?.toLowerCase().includes(normalizedSearch) ||
+          producto.code?.toLowerCase().includes(normalizedSearch)
+        const matchTipo = filterTipo === 'all' || producto.type === filterTipo
+        return matchSearch && matchTipo
+      }),
+    [filterTipo, productos, searchTerm]
+  )
 
   return (
     <div className="space-y-6">
@@ -239,7 +193,7 @@ export default function ProductosPage() {
           </div>
           <button
             onClick={() => abrirModal()}
-            disabled={!empresaSeleccionada}
+            disabled={!empresaSeleccionada || !canManageProducts}
             className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
           >
             <Plus className="h-5 w-5" /><span>Nuevo Producto</span>
@@ -247,23 +201,29 @@ export default function ProductosPage() {
         </div>
       </div>
 
-      {/* Selector empresa */}
-      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
-        <div className="relative">
-          <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
-          <select
-            value={empresaSeleccionada || ''}
-            onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
-            className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none"
-          >
-            {empresas.length === 0 && <option value="">Cargando empresas...</option>}
-            {empresas.map((empresa) => (
-              <option key={empresa.id} value={empresa.id}>{empresa.legal_name}</option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
-        </div>
+      <div className="bg-primary-50/80 rounded-xl shadow-sm border border-primary-500/15 p-4">
+        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+        <p className="mt-2 text-lg font-bold text-dark-DEFAULT">
+          {empresaActiva?.trade_name || empresaActiva?.legal_name || 'Sin empresa'}
+        </p>
+        <p className="mt-1 text-sm text-dark-light">
+          Todo el catálogo se carga para esta empresa. Si necesitas cambiar de contexto, usa el selector global del encabezado o del menú lateral.
+        </p>
       </div>
+
+      {empresaSeleccionada && !canManageProducts ? (
+        <div className="rounded-xl border border-primary-500/20 bg-primary-50 px-4 py-3 text-sm text-dark-light">
+          <div className="flex items-start gap-3">
+            <Shield className="mt-0.5 h-5 w-5 text-primary-700" />
+            <div>
+              <p className="font-bold text-dark-DEFAULT">Acceso de lectura</p>
+              <p className="mt-1">
+                En <span className="font-semibold">{empresaActiva?.legal_name || 'esta empresa'}</span> tu rol actual puede consultar el catálogo, pero solo owner o admin pueden crear, editar o eliminar productos.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -312,7 +272,7 @@ export default function ProductosPage() {
           <p className="text-dark-light text-lg">No hay productos disponibles</p>
           <button
             onClick={() => abrirModal()}
-            disabled={!empresaSeleccionada}
+            disabled={!empresaSeleccionada || !canManageProducts}
             className="mt-4 text-primary-600 hover:text-primary-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Crear primer producto
@@ -363,17 +323,34 @@ export default function ProductosPage() {
               )}
 
               <div className="flex items-center space-x-2 pt-4 border-t-2 border-primary-500/20">
-                <button onClick={() => abrirModal(producto)} className="flex-1 p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1">
-                  <Edit className="h-4 w-4" /><span className="text-sm">Editar</span>
-                </button>
-                <button onClick={() => handleDelete(producto.id)} className="p-2 bg-red-500 hover:bg-red-600 text-white rounded-lg transition">
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                {canManageProducts ? (
+                  <>
+                    <button onClick={() => abrirModal(producto)} className="flex-1 p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1">
+                      <Edit className="h-4 w-4" /><span className="text-sm">Editar</span>
+                    </button>
+                    <button onClick={() => handleDelete(producto.id)} className="p-2 bg-red-500 hover:bg-red-600 text-white rounded-lg transition">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex-1 rounded-lg border border-secondary-300 bg-secondary-100 px-3 py-2 text-center text-sm font-semibold text-dark-light">
+                    Solo lectura
+                  </div>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {isFetching && !isLoading ? (
+        <div className="flex justify-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-primary-500/20 bg-primary-50 px-4 py-2 text-sm font-semibold text-primary-700">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Actualizando catálogo...</span>
+          </div>
+        </div>
+      ) : null}
 
       {/* MODAL */}
       {isModalOpen && (

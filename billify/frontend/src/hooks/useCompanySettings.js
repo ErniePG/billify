@@ -9,6 +9,67 @@ import {
   persistCompanySettings,
 } from '../utils/companySettings'
 
+const COMPANY_SETTINGS_CACHE_TTL = 5 * 60 * 1000
+const companySettingsCache = new Map()
+const companySettingsRequests = new Map()
+
+const getCachedCompanySettingsEntry = (companyId) => {
+  if (!companyId) return null
+
+  const cachedEntry = companySettingsCache.get(String(companyId))
+  if (!cachedEntry) return null
+
+  if (Date.now() - cachedEntry.cachedAt > COMPANY_SETTINGS_CACHE_TTL) {
+    companySettingsCache.delete(String(companyId))
+    return null
+  }
+
+  return cachedEntry
+}
+
+const setCachedCompanySettingsEntry = (companyId, settings, meta = { company_persisted: true }) => {
+  if (!companyId) return
+
+  companySettingsCache.set(String(companyId), {
+    settings: normalizeCompanySettings(settings),
+    meta,
+    cachedAt: Date.now(),
+  })
+}
+
+const loadCompanySettingsRequest = async (companyId) => {
+  const cacheKey = String(companyId)
+  if (companySettingsRequests.has(cacheKey)) {
+    return companySettingsRequests.get(cacheKey)
+  }
+
+  const requestPromise = (async () => {
+    const result = await configuracionApi.getPreferences(companyId)
+    if (!result.success) throw new Error(result.error || 'Error loading company settings')
+
+    const nextSettings = persistCompanySettings(
+      companyId,
+      result.data?.company_settings || DEFAULT_COMPANY_SETTINGS
+    )
+    const nextMeta = result.data?.meta || { company_persisted: true }
+
+    setCachedCompanySettingsEntry(companyId, nextSettings, nextMeta)
+
+    return {
+      settings: nextSettings,
+      meta: nextMeta,
+    }
+  })()
+
+  companySettingsRequests.set(cacheKey, requestPromise)
+
+  try {
+    return await requestPromise
+  } finally {
+    companySettingsRequests.delete(cacheKey)
+  }
+}
+
 export const useCompanySettings = (companyId, { enabled = true } = {}) => {
   const normalizedCompanyId = companyId ? Number(companyId) : null
   const [companySettings, setCompanySettings] = useState(() => getStoredCompanySettings(normalizedCompanyId))
@@ -25,23 +86,25 @@ export const useCompanySettings = (companyId, { enabled = true } = {}) => {
       return undefined
     }
 
+    const cachedEntry = getCachedCompanySettingsEntry(normalizedCompanyId)
+    if (cachedEntry) {
+      setCompanySettings(cachedEntry.settings)
+      setMeta(cachedEntry.meta)
+      setIsLoading(false)
+      return undefined
+    }
+
     let cancelled = false
 
     const loadCompanySettings = async () => {
       setIsLoading(true)
 
       try {
-        const result = await configuracionApi.getPreferences(normalizedCompanyId)
-        if (!result.success) throw new Error(result.error || 'Error loading company settings')
-
-        const nextSettings = persistCompanySettings(
-          normalizedCompanyId,
-          result.data?.company_settings || DEFAULT_COMPANY_SETTINGS
-        )
+        const result = await loadCompanySettingsRequest(normalizedCompanyId)
 
         if (!cancelled) {
-          setCompanySettings(nextSettings)
-          setMeta(result.data?.meta || { company_persisted: true })
+          setCompanySettings(result.settings)
+          setMeta(result.meta)
         }
       } catch (error) {
         console.error('Error loading company settings:', error)
@@ -65,14 +128,16 @@ export const useCompanySettings = (companyId, { enabled = true } = {}) => {
   useEffect(() => {
     const handleSettingsUpdated = (event) => {
       if (String(event.detail?.companyId) !== String(normalizedCompanyId)) return
-      setCompanySettings(normalizeCompanySettings(event.detail?.settings))
+      const nextSettings = normalizeCompanySettings(event.detail?.settings)
+      setCachedCompanySettingsEntry(normalizedCompanyId, nextSettings, meta)
+      setCompanySettings(nextSettings)
     }
 
     window.addEventListener(COMPANY_SETTINGS_UPDATED_EVENT, handleSettingsUpdated)
     return () => {
       window.removeEventListener(COMPANY_SETTINGS_UPDATED_EVENT, handleSettingsUpdated)
     }
-  }, [normalizedCompanyId])
+  }, [meta, normalizedCompanyId])
 
   return {
     companySettings,

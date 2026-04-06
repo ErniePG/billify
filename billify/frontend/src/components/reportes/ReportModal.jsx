@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download, FileText, Loader2, Save, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
-import { clientesApi, sucursalesApi } from '../../hooks/useApi'
+import { useReportFiltersQuery } from '../../hooks/useWorkspaceQueries'
 import { formatReportFormatLabel, generateReport, getReportDownloadUrl } from '../../services/reportService'
 
 const buildInitialForm = (defaultType) => {
@@ -23,33 +23,25 @@ const buildInitialForm = (defaultType) => {
 
 export default function ReportModal({ companyId, catalog, defaultType, onClose, onSuccess }) {
   const [formData, setFormData] = useState(buildInitialForm(defaultType))
-  const [customers, setCustomers] = useState([])
-  const [branches, setBranches] = useState([])
   const [loading, setLoading] = useState(false)
+  const {
+    data: reportFilters,
+    isLoading: isLoadingFilters,
+    error: filtersError,
+  } = useReportFiltersQuery(companyId, { enabled: Boolean(companyId) })
+  const customers = reportFilters?.customers || []
+  const branches = reportFilters?.branches || []
 
   useEffect(() => {
     setFormData(buildInitialForm(defaultType))
   }, [defaultType])
 
   useEffect(() => {
-    if (!companyId) return
+    if (!filtersError) return
 
-    const loadFilters = async () => {
-      try {
-        const [customersResult, branchesResult] = await Promise.all([
-          clientesApi.getAll(companyId),
-          sucursalesApi.getByCompany(companyId),
-        ])
-
-        setCustomers(customersResult.data || [])
-        setBranches(branchesResult.data || [])
-      } catch (error) {
-        console.error('Error loading report filters:', error)
-      }
-    }
-
-    loadFilters()
-  }, [companyId])
+    console.error('Error loading report filters:', filtersError)
+    toast.error(filtersError.message || 'Error al cargar filtros del reporte')
+  }, [filtersError])
 
   const selectedReport = useMemo(
     () => catalog.find((item) => item.report_type === formData.report_type) || null,
@@ -249,9 +241,9 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
             <button type="button" onClick={onClose} className="rounded-xl border-2 border-secondary-300 px-5 py-3 font-semibold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT">
               Cancelar
             </button>
-            <button type="submit" disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50">
-              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
-              <span>{loading ? 'Generando...' : 'Generar reporte'}</span>
+            <button type="submit" disabled={loading || isLoadingFilters} className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50">
+              {loading || isLoadingFilters ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
+              <span>{loading ? 'Generando...' : isLoadingFilters ? 'Cargando filtros...' : 'Generar reporte'}</span>
             </button>
           </div>
         </form>

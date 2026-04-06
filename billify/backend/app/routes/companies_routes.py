@@ -11,6 +11,7 @@ from app.middleware.permissions_middleware import (
     super_admin_required,
     empresa_admin_required
 )
+from app.utils.constants import CompanyRoles
 
 companies_bp = Blueprint('companies', __name__)
 
@@ -35,6 +36,38 @@ class CompanyModel:
             raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
         return create_client(url, key)
 
+    def _attach_branch_counts(self, companies):
+        """Adjunta el total de sucursales por empresa."""
+        if not companies:
+            return []
+
+        company_ids = [company['id'] for company in companies]
+        branch_result = self.supabase.table('branches') \
+            .select('company_id, is_active') \
+            .in_('company_id', company_ids) \
+            .execute()
+
+        counts = {
+            company_id: {'branches_count': 0, 'active_branches_count': 0}
+            for company_id in company_ids
+        }
+
+        for branch in (branch_result.data or []):
+            company_id = branch.get('company_id')
+            if company_id not in counts:
+                continue
+
+            counts[company_id]['branches_count'] += 1
+            if branch.get('is_active'):
+                counts[company_id]['active_branches_count'] += 1
+
+        for company in companies:
+            branch_stats = counts.get(company['id'], {})
+            company['branches_count'] = branch_stats.get('branches_count', 0)
+            company['active_branches_count'] = branch_stats.get('active_branches_count', 0)
+
+        return companies
+
     def get_all_active(self):
         """Retorna todas las empresas activas (solo para super admin)."""
         result = self.supabase.table('companies') \
@@ -42,7 +75,7 @@ class CompanyModel:
             .eq('is_active', True) \
             .order('created_at', desc=True) \
             .execute()
-        return result.data or []
+        return self._attach_branch_counts(result.data or [])
 
     def get_by_user(self, user_id):
         """Retorna las empresas donde el usuario es miembro."""
@@ -75,7 +108,7 @@ class CompanyModel:
                 company['my_role'] = membership['company_role']
                 company['is_owner'] = membership['is_owner']
 
-        return companies
+        return self._attach_branch_counts(companies)
 
     def get_by_id(self, company_id):
         """Retorna una empresa por su ID."""
@@ -84,7 +117,10 @@ class CompanyModel:
             .eq('id', company_id) \
             .single() \
             .execute()
-        return result.data
+        company = result.data
+        if not company:
+            return None
+        return self._attach_branch_counts([company])[0]
 
     def rnc_exists(self, rnc):
         """Verifica si ya existe una empresa con ese RNC."""
@@ -257,6 +293,23 @@ class CompanyController:
     # Roles válidos para miembros de empresa
     VALID_ROLES = ['admin', 'contador', 'cajero', 'vendedor', 'empleado']
 
+    def _get_membership(self, user_id, company_id):
+        return self.member_model.get_member(company_id, user_id)
+
+    def _ensure_company_admin(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._get_membership(user['id'], company_id)
+        if not membership:
+            raise PermissionError('You do not have access to this company')
+
+        role = 'owner' if membership.get('is_owner') else membership.get('company_role')
+        if role not in CompanyRoles.ADMIN_ROLES:
+            raise PermissionError('Only owner or admin can manage this company')
+
+        return membership
+
     def list_companies(self, user):
         """
         Lista las empresas según el rol del usuario.
@@ -300,10 +353,7 @@ class CompanyController:
 
     def update_company(self, user, company_id, data):
         """Actualiza una empresa con verificación de permisos."""
-        if not user.get('is_super_admin'):
-            if not self.company_model.is_member(user['id'], company_id):
-                raise PermissionError('You do not have access to this company')
-
+        self._ensure_company_admin(user, company_id)
         return self.company_model.update(company_id, data)
 
     def delete_company(self, user, company_id):
@@ -314,12 +364,14 @@ class CompanyController:
 
         return self.company_model.deactivate(company_id)
 
-    def list_members(self, company_id):
+    def list_members(self, user, company_id):
         """Lista todos los miembros de una empresa."""
+        self._ensure_company_admin(user, company_id)
         return self.member_model.get_by_company(company_id)
 
-    def add_member(self, company_id, email, role):
+    def add_member(self, user, company_id, email, role):
         """Agrega un miembro a la empresa por email."""
+        self._ensure_company_admin(user, company_id)
         # Validar rol
         if role == 'owner':
             raise PermissionError('Cannot assign owner role')
@@ -327,18 +379,19 @@ class CompanyController:
             raise ValueError(f'Invalid role. Valid roles: {", ".join(self.VALID_ROLES)}')
 
         # Buscar usuario por email
-        user = self.member_model.find_user_by_email(email)
-        if not user:
+        target_user = self.member_model.find_user_by_email(email)
+        if not target_user:
             raise ValueError('User not found. They must register first.')
 
         # Verificar si ya es miembro
-        if self.member_model.is_already_member(company_id, user['id']):
+        if self.member_model.is_already_member(company_id, target_user['id']):
             raise ValueError('User is already a member of this company')
 
-        return self.member_model.add_member(company_id, user['id'], role)
+        return self.member_model.add_member(company_id, target_user['id'], role)
 
-    def update_member_role(self, company_id, user_id, new_role):
+    def update_member_role(self, user, company_id, user_id, new_role):
         """Actualiza el rol de un miembro."""
+        self._ensure_company_admin(user, company_id)
         if new_role == 'owner':
             raise PermissionError('Cannot assign owner role')
         if new_role not in self.VALID_ROLES:
@@ -352,8 +405,9 @@ class CompanyController:
 
         return self.member_model.update_role(company_id, user_id, new_role)
 
-    def remove_member(self, company_id, user_id):
+    def remove_member(self, user, company_id, user_id):
         """Elimina un miembro de la empresa."""
+        self._ensure_company_admin(user, company_id)
         member = self.member_model.get_member(company_id, user_id)
         if not member:
             raise ValueError('User is not a member of this company')
@@ -466,7 +520,7 @@ def list_members(company_id):
     """GET /api/companies/:id/members — Lista miembros de una empresa."""
     try:
         controller = CompanyController()
-        members = controller.list_members(company_id)
+        members = controller.list_members(request.user, company_id)
         return jsonify({'success': True, 'data': members}), 200
     except Exception as e:
         print(f"❌ Error list_members: {e}")
@@ -484,6 +538,7 @@ def invite_member(company_id):
 
         controller = CompanyController()
         member = controller.add_member(
+            request.user,
             company_id,
             data['user_email'],
             data.get('company_role', 'empleado')
@@ -513,7 +568,7 @@ def update_member_role(company_id, user_id):
             return jsonify({'success': False, 'error': 'company_role is required'}), 400
 
         controller = CompanyController()
-        member = controller.update_member_role(company_id, user_id, data['company_role'])
+        member = controller.update_member_role(request.user, company_id, user_id, data['company_role'])
         return jsonify({
             'success': True,
             'message': f'Role updated to {data["company_role"]}',
@@ -534,7 +589,7 @@ def remove_member(company_id, user_id):
     """DELETE /api/companies/:id/members/:user_id — Elimina un miembro."""
     try:
         controller = CompanyController()
-        controller.remove_member(company_id, user_id)
+        controller.remove_member(request.user, company_id, user_id)
         return jsonify({
             'success': True,
             'message': 'Member removed from company'

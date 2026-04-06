@@ -1,7 +1,27 @@
 import { Link } from 'react-router-dom'
-import { Home } from 'lucide-react'
+import { Building2, Home, LogIn } from 'lucide-react'
+
+import { useCompanyScope } from '../hooks/useCompanyScope'
+import { useAuthStore } from '../store/authStore'
 
 export default function NotFoundPage() {
+  const { user } = useAuthStore()
+  const { needsCompanyOnboarding } = useCompanyScope()
+
+  const target = !user
+    ? '/login'
+    : needsCompanyOnboarding
+      ? '/app/empresas'
+      : '/app/dashboard'
+
+  const label = !user
+    ? 'Ir a iniciar sesion'
+    : needsCompanyOnboarding
+      ? 'Crear mi empresa'
+      : 'Volver al panel'
+
+  const Icon = !user ? LogIn : needsCompanyOnboarding ? Building2 : Home
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="text-center">
@@ -12,9 +32,9 @@ export default function NotFoundPage() {
         <p className="text-gray-600 mt-2 mb-8">
           Lo sentimos, la página que buscas no existe.
         </p>
-        <Link to="/dashboard" className="btn btn-primary inline-flex items-center space-x-2">
-          <Home className="h-5 w-5" />
-          <span>Volver al Dashboard</span>
+        <Link to={target} className="btn btn-primary inline-flex items-center space-x-2">
+          <Icon className="h-5 w-5" />
+          <span>{label}</span>
         </Link>
       </div>
     </div>

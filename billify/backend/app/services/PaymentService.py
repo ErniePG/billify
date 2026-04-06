@@ -250,7 +250,8 @@ class PaymentAccessService:
         if user.get('is_super_admin'):
             return membership
 
-        if not membership or membership.get('company_role') not in CompanyRoles.INVOICE_ROLES:
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.PAYMENT_ROLES:
             raise PermissionError('You do not have permission to register payments')
 
         return membership
@@ -446,7 +447,7 @@ class PaymentService:
             filters.company_id = int(invoice['company_id'])
 
         assert filters.company_id is not None
-        self.access.ensure_company_access(user, filters.company_id)
+        self.access.ensure_write_access(user, filters.company_id)
 
         payments = self.payment_model.get_by_company(filters.company_id, filters.to_model_filters())
         return self._attach_pending_balances(payments)
@@ -459,7 +460,7 @@ class PaymentService:
         if not payment:
             raise ValueError('Payment not found')
 
-        self.access.ensure_company_access(user, int(payment['company_id']))
+        self.access.ensure_write_access(user, int(payment['company_id']))
         enriched = self._attach_pending_balances([payment])
         return enriched[0]
 
@@ -555,14 +556,14 @@ class PaymentService:
         """
         Retorna las facturas con balance pendiente por cobrar.
         """
-        self.access.ensure_company_access(user, company_id)
+        self.access.ensure_write_access(user, company_id)
         return self._get_receivables_for_company(company_id)
 
     def get_stats(self, user: dict[str, Any], company_id: int) -> dict[str, Any]:
         """
         Calcula estadisticas resumidas del modulo de pagos.
         """
-        self.access.ensure_company_access(user, company_id)
+        self.access.ensure_write_access(user, company_id)
 
         payments = self.payment_model.get_by_company(
             company_id,

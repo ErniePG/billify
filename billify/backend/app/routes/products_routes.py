@@ -8,6 +8,7 @@ import os
 import uuid
 from supabase import create_client
 from app.middleware.permissions_middleware import token_required
+from app.utils.constants import CompanyRoles
 
 products_bp = Blueprint('products', __name__)
 
@@ -219,18 +220,35 @@ class ProductController:
     def _check_access(self, user_id, company_id):
         """Verifica que el usuario tenga acceso a la empresa."""
         result = self.supabase.table('company_users') \
-            .select('id') \
+            .select('id, company_role, is_owner') \
             .eq('user_id', user_id) \
             .eq('company_id', company_id) \
             .execute()
-        return bool(result.data)
+        return result.data[0] if result.data else None
+
+    def _ensure_read_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.PRODUCT_VIEW_ROLES:
+            raise PermissionError('You do not have access to this company')
+        return membership
+
+    def _ensure_write_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.PRODUCT_WRITE_ROLES:
+            raise PermissionError('You do not have permission to manage products in this company')
+        return membership
 
     def list_products(self, user, company_id, search=None, product_type=None, category_id=None):
         """Lista productos de una empresa con verificación de acceso."""
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], company_id):
-                raise PermissionError('You do not have access to this company')
-
+        self._ensure_read_access(user, company_id)
         return self.model.get_by_company(company_id, search, product_type, category_id)
 
     def get_product(self, user, product_id):
@@ -239,9 +257,7 @@ class ProductController:
         if not product:
             raise ValueError('Product not found')
 
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], product['company_id']):
-                raise PermissionError('You do not have access to this product')
+        self._ensure_read_access(user, product['company_id'])
 
         return product
 
@@ -254,9 +270,7 @@ class ProductController:
 
         company_id = data['company_id']
 
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], company_id):
-                raise PermissionError('You do not have access to this company')
+        self._ensure_write_access(user, company_id)
 
         # Verificar código único en la empresa
         if self.model.code_exists(company_id, data['code']):
@@ -289,9 +303,7 @@ class ProductController:
         if not product:
             raise ValueError('Product not found')
 
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], product['company_id']):
-                raise PermissionError('You do not have access to this product')
+        self._ensure_write_access(user, product['company_id'])
 
         return self.model.update(product_id, data)
 
@@ -301,15 +313,18 @@ class ProductController:
         if not product:
             raise ValueError('Product not found')
 
-        if not user.get('is_super_admin'):
-            if not self._check_access(user['id'], product['company_id']):
-                raise PermissionError('You do not have access to this product')
+        self._ensure_write_access(user, product['company_id'])
 
         self.model.deactivate(product_id)
 
     def upload_image(self, file):
         """Sube una imagen de producto y retorna la URL."""
         return self.image_service.upload(file)
+
+    def get_stats(self, user, company_id):
+        """Obtiene estadisticas con acceso de lectura."""
+        self._ensure_read_access(user, company_id)
+        return self.model.get_stats(company_id)
 
 
 # ============================================================
@@ -476,9 +491,11 @@ def stats_products():
         if not company_id:
             return jsonify({'success': False, 'error': 'company_id is required'}), 400
 
-        model = ProductModel()
-        stats = model.get_stats(company_id)
+        controller = ProductController()
+        stats = controller.get_stats(request.user, company_id)
         return jsonify({'success': True, 'data': stats}), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
     except Exception as e:
         print(f"❌ Error stats_products: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500

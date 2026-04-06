@@ -3,6 +3,8 @@ import { supabase } from '../config/supabase'
 
 const isAbortError = (error) => error?.name === 'AbortError'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+let authStateSubscription = null
+let initializePromise = null
 
 const normalizeAuthError = (error) => {
   if (isAbortError(error)) {
@@ -43,29 +45,39 @@ const fetchCurrentUserProfile = async (token) => {
 const resolveUserProfile = async (authUser, session) => {
   if (!authUser) return null
 
-  try {
-    const { data: userData, error: userError } = await supabase
+  const token = session?.access_token || localStorage.getItem('token')
+  const [databaseProfileResult, backendProfileResult] = await Promise.allSettled([
+    supabase
       .from('users')
       .select('*')
       .eq('id', authUser.id)
-      .single()
+      .single(),
+    fetchCurrentUserProfile(token),
+  ])
 
+  let mergedProfile = { ...authUser }
+
+  if (databaseProfileResult.status === 'fulfilled') {
+    const { data: userData, error: userError } = databaseProfileResult.value
     if (!userError && userData) {
-      return { ...authUser, ...userData }
+      mergedProfile = { ...mergedProfile, ...userData }
     }
-  } catch (error) {
-    if (!isAbortError(error)) {
-      console.error('Error obteniendo perfil local:', error)
-    }
+  } else if (!isAbortError(databaseProfileResult.reason)) {
+    console.error('Error obteniendo perfil local:', databaseProfileResult.reason)
   }
 
-  const token = session?.access_token || localStorage.getItem('token')
-  const backendProfile = await fetchCurrentUserProfile(token)
+  const backendProfile =
+    backendProfileResult.status === 'fulfilled' ? backendProfileResult.value : null
+
+  if (backendProfileResult.status === 'rejected' && !isAbortError(backendProfileResult.reason)) {
+    console.error('Error obteniendo perfil desde backend:', backendProfileResult.reason)
+  }
+
   if (backendProfile) {
-    return { ...authUser, ...backendProfile }
+    return { ...mergedProfile, ...backendProfile }
   }
 
-  return authUser
+  return mergedProfile
 }
 
 export const useAuthStore = create((set, get) => ({
@@ -75,53 +87,69 @@ export const useAuthStore = create((set, get) => ({
 
   // Inicializar sesion al cargar la app
   initialize: async () => {
-    try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
-
-      if (sessionError && !isAbortError(sessionError)) {
-        console.error('Error obteniendo sesion:', sessionError)
-      }
-
-      if (session) {
-        localStorage.setItem('token', session.access_token)
-        const user = await resolveUserProfile(session.user, session)
-        set({ session, user, loading: false })
-      } else {
-        set({ loading: false })
-        localStorage.removeItem('token')
-      }
-
-      // Escuchar cambios de autenticacion
-      supabase.auth.onAuthStateChange(async (event, nextSession) => {
-        try {
-          if (event === 'PASSWORD_RECOVERY') {
-            console.log('PASSWORD_RECOVERY detectado')
-          }
-
-          if (nextSession) {
-            localStorage.setItem('token', nextSession.access_token)
-            const user = await resolveUserProfile(nextSession.user, nextSession)
-
-            set({
-              session: nextSession,
-              user,
-            })
-          } else {
-            set({ session: null, user: null })
-            localStorage.removeItem('token')
-          }
-        } catch (error) {
-          if (!isAbortError(error)) {
-            console.error('Error en cambio de autenticacion:', error)
-          }
-        }
-      })
-    } catch (error) {
-      if (!isAbortError(error)) {
-        console.error('Error initializing auth:', error)
-      }
-      set({ loading: false })
+    if (initializePromise) {
+      return initializePromise
     }
+
+    initializePromise = (async () => {
+      try {
+        if (!authStateSubscription) {
+          const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+            void (async () => {
+              try {
+                if (event === 'PASSWORD_RECOVERY') {
+                  console.log('PASSWORD_RECOVERY detectado')
+                }
+
+                if (nextSession) {
+                  localStorage.setItem('token', nextSession.access_token)
+                  const user = await resolveUserProfile(nextSession.user, nextSession)
+
+                  set({
+                    session: nextSession,
+                    user,
+                    loading: false,
+                  })
+                } else {
+                  set({ session: null, user: null, loading: false })
+                  localStorage.removeItem('token')
+                }
+              } catch (error) {
+                if (!isAbortError(error)) {
+                  console.error('Error en cambio de autenticacion:', error)
+                }
+              }
+            })()
+          })
+
+          authStateSubscription = data?.subscription || null
+        }
+
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+
+        if (sessionError && !isAbortError(sessionError)) {
+          console.error('Error obteniendo sesion:', sessionError)
+        }
+
+        if (session) {
+          localStorage.setItem('token', session.access_token)
+          const user = await resolveUserProfile(session.user, session)
+          set({ session, user, loading: false })
+        } else {
+          set({ session: null, user: null, loading: false })
+          localStorage.removeItem('token')
+        }
+      } catch (error) {
+        if (!isAbortError(error)) {
+          console.error('Error initializing auth:', error)
+        }
+        set({ loading: false })
+      } finally {
+        initializePromise = null
+      }
+    })()
+
+    return initializePromise
   },
 
   // Login con Supabase Auth

@@ -1,114 +1,109 @@
-import { useState, useEffect } from 'react'
-import { 
-  Plus, Search, FileText, Eye, Trash2,
-  Loader2, Building2, ChevronDown, Download,
-  DollarSign, Clock, CheckCircle, XCircle,
-  AlertCircle, Calendar, User
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import {
+  useQueryClient,
+} from '@tanstack/react-query'
+import {
+  AlertCircle,
+  Building2,
+  Calendar,
+  CheckCircle,
+  Download,
+  FileText,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  User,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { useAuthStore } from '../../store/authStore'
+
 import FacturaModal from '../../components/facturas/FacturaModal'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
+import EmptyState from '../../components/ui/EmptyState'
+import MetricCard from '../../components/ui/MetricCard'
+import PageIntro from '../../components/ui/PageIntro'
+import SurfaceCard from '../../components/ui/SurfaceCard'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
-import { empresasApi } from '../../hooks/useApi'
-import { formatCurrency } from '../../utils/formatters'
+import { facturasApi } from '../../hooks/useApi'
+import {
+  fetchInvoiceDetailQuery,
+  invalidateInvoiceWorkspace,
+  useInvoicesWorkspaceQuery,
+} from '../../hooks/useWorkspaceQueries'
+import { formatCurrency, formatDate, formatInvoiceStatus, getStatusBadgeClass } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const EMPTY_FACTURAS = []
+const EMPTY_SUCURSALES = []
+const EMPTY_FACTURAS_STATS = {}
+
+const getMonthStart = () => {
+  const date = new Date()
+  return new Date(date.getFullYear(), date.getMonth(), 1).toISOString().split('T')[0]
+}
+
+const getToday = () => new Date().toISOString().split('T')[0]
 
 export default function FacturasPage() {
-  const { user } = useAuthStore()
-  const [facturas, setFacturas] = useState([])
-  const [empresas, setEmpresas] = useState([])
-  const [sucursales, setSucursales] = useState([])
-  const [empresaSeleccionada, setEmpresaSeleccionada] = useState(null)
-  const [stats, setStats] = useState({})
+  const queryClient = useQueryClient()
+  const {
+    companies: empresas,
+    activeCompanyId: empresaSeleccionada,
+    can,
+  } = useCompanyScope()
+
   const [searchTerm, setSearchTerm] = useState('')
   const [filterEstado, setFilterEstado] = useState('all')
   const [filterSucursal, setFilterSucursal] = useState('all')
-  const [isLoading, setIsLoading] = useState(false)
+  const [dateFrom, setDateFrom] = useState(getMonthStart())
+  const [dateTo, setDateTo] = useState(getToday())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [facturaSeleccionada, setFacturaSeleccionada] = useState(null)
   const [modoModal, setModoModal] = useState('crear')
   const [downloadingId, setDownloadingId] = useState(null)
   const { companySettings } = useCompanySettings(empresaSeleccionada)
   const currency = companySettings.currency
+  const deferredSearchTerm = useDeferredValue(searchTerm)
+  const canCreateInvoice = can('create_invoice')
+  const canVoidInvoice = can('void_invoice')
+  const workspaceFilters = useMemo(
+    () => ({
+      status: filterEstado !== 'all' ? filterEstado : undefined,
+      branch_id: filterSucursal !== 'all' ? filterSucursal : undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+    }),
+    [dateFrom, dateTo, filterEstado, filterSucursal]
+  )
+  const {
+    data: invoiceWorkspace,
+    isLoading,
+    isFetching,
+    error,
+  } = useInvoicesWorkspaceQuery(empresaSeleccionada, workspaceFilters)
 
-  useEffect(() => { fetchEmpresas() }, [user])
+  const facturas = invoiceWorkspace?.invoices ?? EMPTY_FACTURAS
+  const sucursales = invoiceWorkspace?.branches ?? EMPTY_SUCURSALES
+  const stats = invoiceWorkspace?.stats ?? EMPTY_FACTURAS_STATS
+
   useEffect(() => {
-    if (empresaSeleccionada) {
-      fetchSucursales()
-      fetchFacturas()
-      fetchStats()
-    }
-  }, [empresaSeleccionada, filterEstado, filterSucursal])
+    setFilterSucursal('all')
+  }, [empresaSeleccionada])
 
-  // ── Empresas desde /companies ─────────────────────────
-  const fetchEmpresas = async () => {
-    try {
-      const result = await empresasApi.getAll()
-      if (result.success && result.data) {
-        setEmpresas(result.data)
+  useEffect(() => {
+    if (!error) return
 
-        if (result.data.length > 0) {
-          const defaultCompanyId =
-            result.data.find((empresa) => empresa.id === user?.company_id)?.id ||
-            result.data[0].id
+    console.error('Error loading invoice module:', error)
+    toast.error(error.message || 'Error al cargar facturas')
+  }, [error])
 
-          setEmpresaSeleccionada(defaultCompanyId)
-        } else {
-          setEmpresaSeleccionada(null)
-        }
-      }
-    } catch { toast.error('Error al cargar empresas') }
-  }
-
-  // ── Sucursales desde /branches ────────────────────────
-  const fetchSucursales = async () => {
-    if (!empresaSeleccionada) return
-    try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/branches?company_id=${empresaSeleccionada}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-      const data = await res.json()
-      // branches retorna data.data (no data.sucursales como antes)
-      if (data.success && data.data) setSucursales(data.data)
-    } catch (error) { console.error('Error fetching branches:', error) }
-  }
-
-  // ── Facturas desde /invoices ──────────────────────────
-  const fetchFacturas = async () => {
-    if (!empresaSeleccionada) return
-    setIsLoading(true)
-    try {
-      const token = localStorage.getItem('token')
-      let url = `${API_URL}/invoices?company_id=${empresaSeleccionada}`
-      if (filterEstado !== 'all') url += `&status=${filterEstado}`
-      if (filterSucursal !== 'all') url += `&branch_id=${filterSucursal}`
-
-      const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } })
-      const data = await res.json()
-      if (data.success) setFacturas(data.data || [])
-      else throw new Error(data.error)
-    } catch { toast.error('Error al cargar facturas') }
-    finally { setIsLoading(false) }
-  }
-
-  // ── Stats desde /invoices/stats ───────────────────────
-  const fetchStats = async () => {
-    if (!empresaSeleccionada) return
-    try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/invoices/stats?company_id=${empresaSeleccionada}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-      const data = await res.json()
-      if (data.success) setStats(data.data)
-    } catch (error) { console.error('Error fetching stats:', error) }
-  }
-
-  // ── Handlers ──────────────────────────────────────────
   const handleCreate = () => {
-    if (!empresaSeleccionada) { toast.error('Selecciona una empresa primero'); return }
+    if (!empresaSeleccionada) {
+      toast.error('Selecciona una empresa primero')
+      return
+    }
+
     setFacturaSeleccionada(null)
     setModoModal('crear')
     setIsModalOpen(true)
@@ -116,34 +111,28 @@ export default function FacturasPage() {
 
   const handleView = async (factura) => {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_URL}/invoices/${factura.id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      })
-      const data = await res.json()
-      if (data.success) {
-        setFacturaSeleccionada(data.data)
-        setModoModal('ver')
-        setIsModalOpen(true)
-      }
-    } catch { toast.error('Error al cargar detalle de factura') }
+      const invoiceDetail = await fetchInvoiceDetailQuery(queryClient, factura.id)
+      setFacturaSeleccionada(invoiceDetail)
+      setModoModal('ver')
+      setIsModalOpen(true)
+    } catch (error) {
+      toast.error(error.message || 'Error al cargar detalle de factura')
+    }
   }
 
-  // RF-12: Descargar PDF de factura
   const handleDownloadPdf = async (factura) => {
     setDownloadingId(factura.id)
     try {
       const token = localStorage.getItem('token')
       const response = await fetch(`${API_URL}/invoices/${factura.id}/pdf`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       })
 
       if (!response.ok) {
-        const err = await response.json()
-        throw new Error(err.error || 'Error al generar PDF')
+        const error = await response.json()
+        throw new Error(error.error || 'Error al generar PDF')
       }
 
-      // Trigger de descarga en el browser
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -152,8 +141,8 @@ export default function FacturasPage() {
       link.click()
       URL.revokeObjectURL(url)
       toast.success('PDF descargado')
-    } catch (e) {
-      toast.error(e.message)
+    } catch (error) {
+      toast.error(error.message || 'Error al descargar PDF')
     } finally {
       setDownloadingId(null)
     }
@@ -164,348 +153,394 @@ export default function FacturasPage() {
     if (!motivo) return
 
     try {
-      const token = localStorage.getItem('token')
-      // PUT /invoices/:id/void (antes era DELETE)
-      const res = await fetch(`${API_URL}/invoices/${factura.id}/void`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ void_reason: motivo })
-      })
-      const data = await res.json()
-      if (data.success) {
-        toast.success('Factura anulada exitosamente')
-        fetchFacturas()
-        fetchStats()
-      } else throw new Error(data.error)
-    } catch (error) { toast.error(error.message || 'Error al anular factura') }
+      const result = await facturasApi.void(factura.id, motivo)
+      if (!result.success) throw new Error(result.error || 'Error al anular factura')
+
+      toast.success('Factura anulada exitosamente')
+      await invalidateInvoiceWorkspace(queryClient, empresaSeleccionada)
+    } catch (error) {
+      toast.error(error.message || 'Error al anular factura')
+    }
   }
 
-  const handleSuccess = () => {
-    fetchFacturas()
-    fetchStats()
+  const handleSuccess = async () => {
+    if (!empresaSeleccionada) return
+
+    await invalidateInvoiceWorkspace(queryClient, empresaSeleccionada)
     setIsModalOpen(false)
     setFacturaSeleccionada(null)
   }
 
-  // ── Helpers de estado ─────────────────────────────────
-  const getEstadoColor = (status) => {
-    const colors = {
-      pendiente: 'bg-yellow-100 text-yellow-800 border-yellow-300',
-      pagada:    'bg-green-100  text-green-800  border-green-300',
-      vencida:   'bg-red-100    text-red-800    border-red-300',
-      parcial:   'bg-blue-100   text-blue-800   border-blue-300',
-      voided:    'bg-gray-100   text-gray-600   border-gray-300',
-      anulada:   'bg-gray-100   text-gray-600   border-gray-300',
-    }
-    return colors[status] || 'bg-gray-100 text-gray-600 border-gray-300'
-  }
+  const facturasFiltradas = useMemo(() => {
+    const term = deferredSearchTerm.trim().toLowerCase()
+    if (!term) return facturas
 
-  const getEstadoIcon = (status) => {
-    const icons = {
-      pendiente: <Clock className="h-3 w-3" />,
-      pagada:    <CheckCircle className="h-3 w-3" />,
-      vencida:   <AlertCircle className="h-3 w-3" />,
-      voided:    <XCircle className="h-3 w-3" />,
-      anulada:   <XCircle className="h-3 w-3" />,
-    }
-    return icons[status] || <Clock className="h-3 w-3" />
-  }
+    return facturas.filter((factura) => {
+      const fields = [
+        factura.invoice_number,
+        factura.customers?.name,
+        factura.customers?.id_number,
+        factura.branches?.name,
+      ]
 
-  const getEstadoLabel = (status) => {
-    const labels = {
-      pendiente: 'Pendiente', pagada: 'Pagada', vencida: 'Vencida',
-      parcial: 'Parcial', voided: 'Anulada', anulada: 'Anulada'
-    }
-    return labels[status] || status
-  }
+      return fields.some((field) => field?.toLowerCase().includes(term))
+    })
+  }, [deferredSearchTerm, facturas])
 
-  // Filtrar por invoice_number y customers.name
-  const facturasFiltradas = facturas.filter(f =>
-    f.invoice_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    f.customers?.name?.toLowerCase().includes(searchTerm.toLowerCase())
+  const collectionRate =
+    Number(stats.total_billed) > 0
+      ? Math.round((Number(stats.total_collected || 0) / Number(stats.total_billed)) * 100)
+      : 0
+
+  const averageTicket =
+    Number(stats.total_invoices) > 0
+      ? Number(stats.total_billed || 0) / Number(stats.total_invoices)
+      : 0
+
+  const selectedCompany = empresas.find((empresa) => empresa.id === empresaSeleccionada)
+
+  const statCards = [
+    {
+      label: 'Facturas emitidas',
+      value: stats.total_invoices || 0,
+      helper: `${stats.pending || 0} pendientes y ${stats.paid || 0} pagadas`,
+      icon: FileText,
+      tone: 'primary',
+    },
+    {
+      label: 'Facturado en el periodo',
+      value: formatCurrency(stats.total_billed || 0, currency),
+      helper: `Ticket promedio: ${formatCurrency(averageTicket || 0, currency)}`,
+      icon: Calendar,
+      tone: 'dark',
+    },
+    {
+      label: 'Cobrado',
+      value: formatCurrency(stats.total_collected || 0, currency),
+      helper: `Tasa de cobro actual: ${collectionRate}%`,
+      icon: CheckCircle,
+      tone: 'success',
+    },
+    {
+      label: 'Pendiente por cobrar',
+      value: formatCurrency(stats.total_pending || 0, currency),
+      helper: `${stats.overdue || 0} vencida(s) requieren seguimiento`,
+      icon: AlertCircle,
+      tone: 'warning',
+    },
+  ]
+
+  const introAside = (
+    <>
+      <div className="billify-surface-muted border-primary-500/20 bg-gradient-to-br from-primary-50 via-white to-white p-5">
+        <p className="billify-section-label">Pulso de cobro</p>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Empresa activa</p>
+            <p className="mt-2 billify-display text-xl font-bold text-dark-DEFAULT">
+              {selectedCompany?.trade_name || selectedCompany?.legal_name || 'Sin empresa'}
+            </p>
+          </div>
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Cumplimiento de cobro</p>
+            <p className="mt-2 billify-display text-3xl font-bold text-dark-DEFAULT">{collectionRate}%</p>
+          </div>
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Pendientes</p>
+            <p className="mt-2 text-lg font-bold text-amber-600">{stats.pending || 0}</p>
+          </div>
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Vencidas</p>
+            <p className="mt-2 text-lg font-bold text-red-500">{stats.overdue || 0}</p>
+          </div>
+        </div>
+      </div>
+    </>
   )
 
-  // ── Render ────────────────────────────────────────────
   return (
     <div className="space-y-6">
-
-      {/* Header */}
-      <div className="relative">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary-500 via-accent-light to-primary-500"></div>
-        <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-dark-DEFAULT">Facturas</h1>
-            <p className="text-dark-light mt-2">Gestiona tus comprobantes</p>
-          </div>
-          <button
-            onClick={handleCreate}
-            disabled={!empresaSeleccionada}
-            className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
-          >
-            <Plus className="h-5 w-5" /><span>Nueva Factura</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Selector empresa — solo si tiene más de una */}
-      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
-        <div className="relative">
-          <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary-500" />
-          <select
-            value={empresaSeleccionada || ''}
-            onChange={(e) => setEmpresaSeleccionada(Number(e.target.value))}
-            className="w-full pl-10 pr-10 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold appearance-none"
-          >
-            {empresas.length === 0 && <option value="">Cargando empresas...</option>}
-            {empresas.map((empresa) => (
-              <option key={empresa.id} value={empresa.id}>{empresa.legal_name}</option>
-            ))}
-          </select>
-          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light pointer-events-none" />
-        </div>
-      </div>
-
-      {/* Stats */}
-      {empresaSeleccionada && Object.keys(stats).length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-            { label: 'Total Facturas', value: stats.total_invoices || 0, color: 'bg-primary-500', icon: FileText },
-            { label: 'Pendientes',     value: stats.pending || 0,        color: 'bg-yellow-500', icon: Clock },
-            { label: 'Pagadas',        value: stats.paid || 0,           color: 'bg-green-500',  icon: CheckCircle },
-            { label: 'Vencidas',       value: stats.overdue || 0,        color: 'bg-red-500',    icon: AlertCircle },
-          ].map((s, i) => (
-            <div key={i} className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4 flex items-center space-x-4">
-              <div className={`${s.color} p-3 rounded-xl`}><s.icon className="h-6 w-6 text-white" /></div>
-              <div>
-                <p className="text-sm font-semibold text-dark-light">{s.label}</p>
-                <p className="text-xl font-bold text-dark-DEFAULT">{s.value}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Resumen financiero */}
-      {empresaSeleccionada && stats.total_billed !== undefined && (
-        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              { label: 'Total Facturado',    value: stats.total_billed,    color: 'text-dark-DEFAULT' },
-              { label: 'Total Cobrado',       value: stats.total_collected, color: 'text-green-600' },
-              { label: 'Pendiente de Cobro', value: stats.total_pending,   color: 'text-yellow-600' },
-            ].map((item, i) => (
-              <div key={i} className="text-center">
-                <p className="text-sm font-semibold text-dark-light">{item.label}</p>
-                <p className={`text-2xl font-bold ${item.color}`}>
-                  {formatCurrency(item.value || 0, currency)}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Filtros */}
-      {empresaSeleccionada && (
-        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6">
-          <div className="flex flex-col lg:flex-row gap-4">
-            <div className="flex-1 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light" />
-              <input
-                type="text"
-                placeholder="Buscar por número de factura o cliente..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              />
-            </div>
-
-            <select
-              value={filterEstado}
-              onChange={(e) => setFilterEstado(e.target.value)}
-              className="w-full lg:w-48 px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
+      <PageIntro
+        eyebrow="Ciclo de facturacion"
+        title="Facturas, seguimiento de cobro y control documental"
+        description="Trabaja desde una vista mas operativa: usa la empresa activa global, filtra por periodo, controla estados y accede rapido a PDF o anulación cuando haga falta."
+        actions={
+          <>
+            <button
+              onClick={handleCreate}
+              disabled={!empresaSeleccionada || !canCreateInvoice}
+              className="inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <option value="all">Todos los estados</option>
-              <option value="pendiente">Pendientes</option>
-              <option value="pagada">Pagadas</option>
-              <option value="vencida">Vencidas</option>
-              <option value="parcial">Parciales</option>
-              <option value="anulada">Anuladas</option>
-            </select>
+              <Plus className="h-5 w-5" />
+              <span>Nueva factura</span>
+            </button>
+            <button
+              onClick={() => {
+                setDateFrom(getMonthStart())
+                setDateTo(getToday())
+                setFilterEstado('all')
+                setFilterSucursal('all')
+                setSearchTerm('')
+              }}
+              className="inline-flex items-center gap-2 rounded-2xl border border-secondary-300 px-5 py-3 font-semibold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Restablecer filtros</span>
+            </button>
+          </>
+        }
+        aside={introAside}
+      />
 
-            {sucursales.length > 1 && (
-              <select
-                value={filterSucursal}
-                onChange={(e) => setFilterSucursal(e.target.value)}
-                className="w-full lg:w-48 px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold"
-              >
-                <option value="all">Todas las sucursales</option>
-                {/* name (antes nombre) */}
-                {sucursales.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            )}
-          </div>
-          {searchTerm && (
-            <p className="mt-2 text-sm text-dark-light">{facturasFiltradas.length} resultado(s)</p>
-          )}
-        </div>
-      )}
-
-      {/* Sin empresa seleccionada */}
-      {!empresaSeleccionada && (
-        <div className="text-center py-20">
-          <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12">
-            <Building2 className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
-            <p className="text-lg font-semibold text-dark-DEFAULT">Selecciona una empresa</p>
-          </div>
-        </div>
-      )}
-
-      {/* Loading / Lista de facturas */}
-      {isLoading && empresaSeleccionada ? (
-        <div className="flex flex-col items-center justify-center py-20">
-          <Loader2 className="h-12 w-12 text-primary-500 animate-spin mb-4" />
-          <p className="text-dark-light font-semibold">Cargando facturas...</p>
-        </div>
-      ) : empresaSeleccionada ? (
-        <div className="space-y-4">
-          {facturasFiltradas.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12">
-                <FileText className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
-                {searchTerm ? (
-                  <p className="text-lg font-semibold text-dark-DEFAULT">No se encontraron resultados</p>
-                ) : (
-                  <>
-                    <p className="text-lg font-semibold text-dark-DEFAULT">No hay facturas registradas</p>
-                    <button
-                      onClick={handleCreate}
-                      className="mt-4 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-2 px-6 rounded-lg transition"
-                    >
-                      Crear primera factura
-                    </button>
-                  </>
-                )}
-              </div>
+      {!empresaSeleccionada ? (
+        <EmptyState
+          icon={Building2}
+          title="Necesitas una empresa para emitir facturas"
+          description="En un sistema de invoice real, la empresa define numeracion, moneda, impuestos y contexto legal. Selecciona o crea una empresa para continuar."
+          actionLabel="Ir a empresas"
+          onAction={() => window.location.assign('/app/empresas')}
+        />
+      ) : (
+        <>
+          <SurfaceCard
+            title="Contexto de trabajo"
+            description="La empresa activa se define una sola vez en el encabezado. Aquí solo ajustas periodo y filtros para concentrarte en el lote correcto."
+            action={
+              <span className="rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-primary-700">
+                {facturasFiltradas.length} registro(s)
+              </span>
+            }
+          >
+            <div className="rounded-3xl border border-primary-500/12 bg-primary-50/60 p-4">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+              <p className="mt-2 font-bold text-dark-DEFAULT">
+                {selectedCompany?.trade_name || selectedCompany?.legal_name || 'Sin empresa'}
+              </p>
+              <p className="mt-1 text-sm text-dark-light">
+                Si necesitas cambiar de empresa, hazlo desde el selector global del layout.
+              </p>
             </div>
-          ) : (
-            facturasFiltradas.map((factura) => (
-              <div
-                key={factura.id}
-                className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6 hover:shadow-xl transition-all"
-              >
-                <div className="flex flex-col lg:flex-row items-start justify-between gap-4">
 
-                  {/* Info de la factura */}
-                  <div className="flex items-start space-x-4 flex-1 w-full">
-                    <div className="bg-primary-500 p-4 rounded-xl flex-shrink-0">
-                      <FileText className="h-8 w-8 text-dark-DEFAULT" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-3 mb-2">
-                        {/* invoice_number (antes numero_factura) */}
-                        <h3 className="text-xl font-bold text-dark-DEFAULT">{factura.invoice_number}</h3>
-                        {/* status (antes estado) */}
-                        <span className={`px-3 py-1 rounded-full text-xs font-bold border-2 flex items-center space-x-1 ${getEstadoColor(factura.status)}`}>
-                          {getEstadoIcon(factura.status)}
-                          <span className="ml-1">{getEstadoLabel(factura.status)}</span>
-                        </span>
-                      </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="billify-input" />
+              <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="billify-input" />
+            </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
-                        <div className="flex items-center text-sm text-dark-light">
-                          <User className="h-4 w-4 mr-2 text-primary-500 flex-shrink-0" />
-                          {/* customers.name (antes clientes.nombre) */}
-                          <span className="truncate font-semibold">
-                            {factura.customers?.name || 'Cliente no disponible'}
-                          </span>
-                        </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-[1.4fr_0.9fr_0.9fr]">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-dark-light" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Buscar por numero, cliente, identificacion o sucursal..."
+                  className="billify-input pl-12"
+                />
+              </div>
 
-                        {factura.branches && (
-                          <div className="flex items-center text-sm text-dark-light">
-                            <Building2 className="h-4 w-4 mr-2 text-primary-500 flex-shrink-0" />
-                            {/* branches.name (antes sucursales.nombre) */}
-                            <span className="truncate">{factura.branches.name}</span>
-                          </div>
-                        )}
+              <select value={filterEstado} onChange={(event) => setFilterEstado(event.target.value)} className="billify-select">
+                <option value="all">Todos los estados</option>
+                <option value="pendiente">Pendientes</option>
+                <option value="pagada">Pagadas</option>
+                <option value="vencida">Vencidas</option>
+                <option value="parcial">Parciales</option>
+                <option value="anulada">Anuladas</option>
+              </select>
 
-                        <div className="flex items-center text-sm text-dark-light">
-                          <Calendar className="h-4 w-4 mr-2 text-primary-500 flex-shrink-0" />
-                          {/* issue_date (antes fecha_emision) */}
-                          <span>{new Date(factura.issue_date).toLocaleDateString('es-DO')}</span>
-                        </div>
+              <select value={filterSucursal} onChange={(event) => setFilterSucursal(event.target.value)} className="billify-select">
+                <option value="all">Todas las sucursales</option>
+                {sucursales.map((sucursal) => (
+                  <option key={sucursal.id} value={sucursal.id}>
+                    {sucursal.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </SurfaceCard>
 
-                        <div className="flex items-center text-sm font-bold text-primary-600">
-                          <DollarSign className="h-4 w-4 mr-1 flex-shrink-0" />
-                          <span>
-                            {formatCurrency(factura.total, currency)}
-                          </span>
-                        </div>
-                      </div>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {statCards.map((card) => (
+              <MetricCard key={card.label} {...card} />
+            ))}
+          </div>
 
-                      {/* notes (antes notas) */}
-                      {factura.notes && (
-                        <p className="text-sm text-dark-light line-clamp-2 italic">&quot;{factura.notes}&quot;</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Botones de acción */}
-                  <div className="flex gap-2 w-full lg:w-auto">
-
-                    {/* Ver detalle */}
-                    <button
-                      onClick={() => handleView(factura)}
-                      className="flex-1 lg:flex-none p-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[90px]"
-                    >
-                      <Eye className="h-4 w-4" />
-                      <span className="text-sm">Ver</span>
-                    </button>
-
-                    {/* Descargar PDF — RF-12 */}
-                    <button
-                      onClick={() => handleDownloadPdf(factura)}
-                      disabled={factura.status === 'voided' || factura.status === 'anulada' || downloadingId === factura.id}
-                      title="Descargar PDF"
-                      className="flex-1 lg:flex-none p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[90px] disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {downloadingId === factura.id
-                        ? <Loader2 className="h-4 w-4 animate-spin" />
-                        : <Download className="h-4 w-4" />
-                      }
-                      <span className="text-sm">PDF</span>
-                    </button>
-
-                    {/* Anular — solo si no está pagada ni anulada */}
-                    {factura.status !== 'voided' &&
-                     factura.status !== 'anulada' &&
-                     factura.status !== 'pagada' && (
-                      <button
-                        onClick={() => handleAnular(factura)}
-                        className="flex-1 lg:flex-none p-2 bg-red-500 hover:bg-red-600 text-white font-semibold rounded-lg transition flex items-center justify-center space-x-1 min-w-[90px]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        <span className="text-sm">Anular</span>
-                      </button>
-                    )}
+          <SurfaceCard
+            title="Libro de facturas"
+            description="Consulta el estado de cada comprobante y ejecuta acciones sin perder el contexto de cobro."
+            action={
+              isLoading || isFetching ? (
+                <Loader2 className="h-5 w-5 animate-spin text-primary-500" />
+              ) : (
+                <span className="rounded-full border border-secondary-300 px-3 py-1 text-xs font-semibold text-dark-light">
+                  {formatDate(dateFrom)} - {formatDate(dateTo)}
+                </span>
+              )
+            }
+          >
+            {isLoading ? (
+              <div className="flex min-h-[320px] flex-col items-center justify-center">
+                <Loader2 className="h-12 w-12 animate-spin text-primary-500" />
+                <p className="mt-4 text-sm font-semibold text-dark-light">Cargando facturas...</p>
+              </div>
+            ) : facturasFiltradas.length === 0 ? (
+              <EmptyState
+                icon={FileText}
+                title={searchTerm ? 'No encontramos facturas con esos filtros' : 'Todavia no hay facturas en este periodo'}
+                description={
+                  searchTerm
+                    ? 'Prueba con otro numero, cliente, sucursal o limpia los filtros para volver a ampliar la vista.'
+                    : 'Crea tu primera factura para empezar a ver el ciclo completo de emision, cobro y descarga de PDF.'
+                }
+                actionLabel={searchTerm ? 'Limpiar busqueda' : 'Crear primera factura'}
+                onAction={searchTerm ? () => setSearchTerm('') : handleCreate}
+              />
+            ) : (
+              <>
+                <div className="hidden lg:block billify-table-wrap">
+                  <div className="overflow-x-auto">
+                    <table className="billify-table">
+                      <thead>
+                        <tr>
+                          <th>Factura</th>
+                          <th>Cliente</th>
+                          <th>Emision</th>
+                          <th>Vencimiento</th>
+                          <th>Sucursal</th>
+                          <th>Estado</th>
+                          <th className="text-right">Total</th>
+                          <th className="text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {facturasFiltradas.map((factura) => (
+                          <tr key={factura.id}>
+                            <td>
+                              <div>
+                                <p className="font-black text-dark-DEFAULT">{factura.invoice_number}</p>
+                                {factura.notes ? (
+                                  <p className="mt-1 max-w-[260px] truncate text-xs text-dark-light">{factura.notes}</p>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td>
+                              <div className="flex items-start gap-3">
+                                <div className="rounded-xl bg-primary-50 p-2 text-primary-700">
+                                  <User className="h-4 w-4" />
+                                </div>
+                                <div>
+                                  <p className="font-semibold text-dark-DEFAULT">{factura.customers?.name || 'Cliente no disponible'}</p>
+                                  <p className="text-xs text-dark-light">{factura.customers?.id_number || 'Sin identificacion'}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{formatDate(factura.issue_date)}</td>
+                            <td>{formatDate(factura.due_date)}</td>
+                            <td>{factura.branches?.name || 'Principal'}</td>
+                            <td>
+                              <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${getStatusBadgeClass(factura.status)}`}>
+                                {formatInvoiceStatus(factura.status)}
+                              </span>
+                            </td>
+                            <td className="text-right font-black">{formatCurrency(factura.total || 0, currency)}</td>
+                            <td>
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => handleView(factura)}
+                                  className="rounded-xl border border-secondary-300 px-3 py-2 text-xs font-bold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT"
+                                >
+                                  Ver
+                                </button>
+                                <button
+                                  onClick={() => handleDownloadPdf(factura)}
+                                  disabled={factura.status === 'voided' || factura.status === 'anulada' || downloadingId === factura.id}
+                                  className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-3 py-2 text-xs font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {downloadingId === factura.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                                  <span>PDF</span>
+                                </button>
+                                {factura.status !== 'voided' && factura.status !== 'anulada' && factura.status !== 'pagada' ? (
+                                  <button
+                                    onClick={() => handleAnular(factura)}
+                                    disabled={!canVoidInvoice}
+                                    className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-100"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Anular</span>
+                                  </button>
+                                ) : null}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
-      ) : null}
 
-      {/* Modal de factura */}
-      {isModalOpen && (
+                <div className="space-y-4 lg:hidden">
+                  {facturasFiltradas.map((factura) => (
+                    <article key={factura.id} className="rounded-[24px] border border-primary-500/15 bg-white p-5 shadow-[0_18px_34px_-28px_rgba(32,32,32,0.28)]">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <p className="billify-display text-xl font-bold text-dark-DEFAULT">{factura.invoice_number}</p>
+                          <p className="mt-1 text-sm text-dark-light">{factura.customers?.name || 'Cliente no disponible'}</p>
+                        </div>
+                        <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-bold ${getStatusBadgeClass(factura.status)}`}>
+                          {formatInvoiceStatus(factura.status)}
+                        </span>
+                      </div>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Emision</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatDate(factura.issue_date)}</p>
+                        </div>
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Vencimiento</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatDate(factura.due_date)}</p>
+                        </div>
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Sucursal</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{factura.branches?.name || 'Principal'}</p>
+                        </div>
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Total</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatCurrency(factura.total || 0, currency)}</p>
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button onClick={() => handleView(factura)} className="rounded-xl border border-secondary-300 px-4 py-2 text-sm font-semibold text-dark-light">
+                          Ver detalle
+                        </button>
+                        <button
+                          onClick={() => handleDownloadPdf(factura)}
+                          disabled={factura.status === 'voided' || factura.status === 'anulada' || downloadingId === factura.id}
+                          className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-4 py-2 text-sm font-bold text-dark-DEFAULT disabled:opacity-50"
+                        >
+                          {downloadingId === factura.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                          <span>PDF</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </SurfaceCard>
+        </>
+      )}
+
+      {isModalOpen ? (
         <FacturaModal
           factura={facturaSeleccionada}
           empresaId={empresaSeleccionada}
           modo={modoModal}
-          onClose={() => { setIsModalOpen(false); setFacturaSeleccionada(null) }}
+          onClose={() => {
+            setIsModalOpen(false)
+            setFacturaSeleccionada(null)
+          }}
           onSuccess={handleSuccess}
         />
-      )}
+      ) : null}
     </div>
   )
 }

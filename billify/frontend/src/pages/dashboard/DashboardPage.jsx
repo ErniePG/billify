@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -6,7 +6,6 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
-  ChevronDown,
   DollarSign,
   FileSpreadsheet,
   FileText,
@@ -29,9 +28,10 @@ import {
   YAxis,
 } from 'recharts'
 
-import { clientesApi, empresasApi, facturasApi, pagosApi, productosApi } from '../../hooks/useApi'
+import MetricCard from '../../components/ui/MetricCard'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
-import { useAuthStore } from '../../store/authStore'
+import { useDashboardOverviewQuery } from '../../hooks/useWorkspaceQueries'
 import { formatCurrency, formatDate, formatInvoiceStatus, getStatusBadgeClass } from '../../utils/formatters'
 
 const emptyOverview = {
@@ -43,97 +43,34 @@ const emptyOverview = {
 
 export default function DashboardPage() {
   const navigate = useNavigate()
-  const { user } = useAuthStore()
-
-  const [companies, setCompanies] = useState([])
-  const [selectedCompanyId, setSelectedCompanyId] = useState(null)
-  const [overview, setOverview] = useState(emptyOverview)
-  const [recentInvoices, setRecentInvoices] = useState([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [isRefreshing, setIsRefreshing] = useState(false)
+  const {
+    companies,
+    activeCompany: selectedCompany,
+    activeCompanyId: selectedCompanyId,
+    activeCompanyRoleLabel,
+    can,
+    canAccessModule,
+    loadingCompanies,
+    needsCompanyOnboarding,
+  } = useCompanyScope()
   const { companySettings } = useCompanySettings(selectedCompanyId)
+  const {
+    data: dashboardData,
+    isLoading: isDashboardLoading,
+    isFetching: isRefreshing,
+    error,
+  } = useDashboardOverviewQuery(selectedCompanyId)
 
   useEffect(() => {
-    const loadCompanies = async () => {
-      setIsLoading(true)
-      try {
-        const result = await empresasApi.getAll()
-        if (!result.success) throw new Error(result.error || 'Error al cargar empresas')
+    if (!error) return
 
-        const nextCompanies = result.data || []
-        setCompanies(nextCompanies)
+    console.error('Error loading dashboard overview:', error)
+    toast.error(error.message || 'Error al cargar el resumen de la empresa')
+  }, [error])
 
-        const defaultCompanyId =
-          nextCompanies.find((company) => company.id === user?.company_id)?.id ||
-          nextCompanies[0]?.id ||
-          null
-
-        setSelectedCompanyId(defaultCompanyId)
-      } catch (error) {
-        console.error('Error loading dashboard companies:', error)
-        toast.error(error.message || 'Error al cargar el dashboard')
-      } finally {
-        setIsLoading(false)
-      }
-    }
-
-    loadCompanies()
-  }, [user])
-
-  useEffect(() => {
-    if (!selectedCompanyId) {
-      setOverview(emptyOverview)
-      setRecentInvoices([])
-      return
-    }
-
-    const loadOverview = async () => {
-      setIsRefreshing(true)
-      try {
-        const [
-          invoicesStatsResult,
-          customersStatsResult,
-          productsStatsResult,
-          paymentsStatsResult,
-          invoicesResult,
-        ] = await Promise.all([
-          facturasApi.getStats(selectedCompanyId),
-          clientesApi.getStats(selectedCompanyId),
-          productosApi.getStats(selectedCompanyId),
-          pagosApi.getStats(selectedCompanyId),
-          facturasApi.getAll(selectedCompanyId),
-        ])
-
-        if (!invoicesStatsResult.success) throw new Error(invoicesStatsResult.error || 'Error al cargar facturas')
-        if (!customersStatsResult.success) throw new Error(customersStatsResult.error || 'Error al cargar clientes')
-        if (!productsStatsResult.success) throw new Error(productsStatsResult.error || 'Error al cargar productos')
-        if (!paymentsStatsResult.success) throw new Error(paymentsStatsResult.error || 'Error al cargar pagos')
-        if (!invoicesResult.success) throw new Error(invoicesResult.error || 'Error al cargar actividad reciente')
-
-        const nextInvoices = [...(invoicesResult.data || [])]
-          .sort((left, right) => new Date(right.issue_date) - new Date(left.issue_date))
-          .slice(0, 6)
-
-        setOverview({
-          invoices: invoicesStatsResult.data || {},
-          customers: customersStatsResult.data || {},
-          products: productsStatsResult.data || {},
-          payments: paymentsStatsResult.data || {},
-        })
-        setRecentInvoices(nextInvoices)
-      } catch (error) {
-        console.error('Error loading dashboard overview:', error)
-        toast.error(error.message || 'Error al cargar el resumen de la empresa')
-      } finally {
-        setIsRefreshing(false)
-      }
-    }
-
-    loadOverview()
-  }, [selectedCompanyId])
-
-  const selectedCompany = companies.find((company) => company.id === selectedCompanyId) || null
   const currency = companySettings.currency
+  const overview = dashboardData?.overview || emptyOverview
+  const recentInvoices = dashboardData?.recentInvoices || []
 
   const onboardingSteps = useMemo(() => {
     const hasCompany = companies.length > 0
@@ -149,6 +86,7 @@ export default function DashboardPage() {
         done: hasCompany,
         actionLabel: 'Ir a empresas',
         action: () => navigate('/app/empresas'),
+        available: true,
       },
       {
         id: 'customer',
@@ -157,6 +95,7 @@ export default function DashboardPage() {
         done: hasCustomers,
         actionLabel: 'Ir a clientes',
         action: () => navigate('/app/clientes'),
+        available: can('manage_customers'),
       },
       {
         id: 'product',
@@ -165,6 +104,7 @@ export default function DashboardPage() {
         done: hasProducts,
         actionLabel: 'Ir a productos',
         action: () => navigate('/app/productos'),
+        available: can('manage_products'),
       },
       {
         id: 'invoice',
@@ -173,12 +113,56 @@ export default function DashboardPage() {
         done: hasInvoices,
         actionLabel: 'Ir a facturas',
         action: () => navigate('/app/facturas'),
+        available: can('create_invoice'),
       },
-    ]
-  }, [companies.length, navigate, overview.customers.total, overview.invoices.total_invoices, overview.products.total_products])
+    ].filter((step) => step.available)
+  }, [
+    can,
+    companies.length,
+    navigate,
+    overview.customers.total,
+    overview.invoices.total_invoices,
+    overview.products.total_products,
+  ])
 
   const firstPendingStep = onboardingSteps.find((step) => !step.done)
   const completedSteps = onboardingSteps.filter((step) => step.done).length
+  const setupProgress = onboardingSteps.length > 0 ? (completedSteps / onboardingSteps.length) * 100 : 100
+
+  const quickActions = useMemo(
+    () =>
+      [
+        {
+          label: 'Registrar cliente',
+          description: 'Carga un cliente nuevo y preparalo para facturar.',
+          action: () => navigate('/app/clientes'),
+          icon: Users,
+          visible: can('manage_customers'),
+        },
+        {
+          label: 'Registrar producto',
+          description: 'Agrega productos o servicios al catalogo.',
+          action: () => navigate('/app/productos'),
+          icon: Package,
+          visible: can('manage_products'),
+        },
+        {
+          label: 'Emitir factura',
+          description: 'Crea una factura con cliente, items e ITBIS.',
+          action: () => navigate('/app/facturas'),
+          icon: FileText,
+          visible: can('create_invoice'),
+        },
+        {
+          label: 'Generar reporte',
+          description: 'Descarga ventas, ingresos o reportes fiscales.',
+          action: () => navigate('/app/reportes'),
+          icon: FileSpreadsheet,
+          visible: canAccessModule('reportes'),
+        },
+      ].filter((item) => item.visible),
+    [can, canAccessModule, navigate]
+  )
 
   const statCards = [
     {
@@ -186,21 +170,21 @@ export default function DashboardPage() {
       value: overview.invoices.month_invoices || 0,
       helper: `${overview.invoices.total_invoices || 0} total`,
       icon: FileText,
-      color: 'bg-primary-500',
+      tone: 'primary',
     },
     {
       label: 'Total facturado',
       value: formatCurrency(overview.invoices.total_billed || 0, currency),
       helper: `Mes actual: ${formatCurrency(overview.invoices.month_total || 0, currency)}`,
       icon: DollarSign,
-      color: 'bg-dark-light',
+      tone: 'dark',
     },
     {
       label: 'Total cobrado',
       value: formatCurrency(overview.payments.total_collected || 0, currency),
       helper: `${overview.payments.total_payments || 0} pago(s) registrados`,
       icon: CheckCircle2,
-      color: 'bg-green-500',
+      tone: 'success',
     },
     {
       label: 'Pendiente por cobrar',
@@ -210,21 +194,21 @@ export default function DashboardPage() {
       ),
       helper: `${overview.payments.open_receivables || 0} cuenta(s) abierta(s)`,
       icon: AlertTriangle,
-      color: 'bg-yellow-500',
+      tone: 'warning',
     },
     {
       label: 'Clientes activos',
       value: overview.customers.total || 0,
       helper: `${overview.customers.companies || 0} empresa(s) y ${overview.customers.individuals || 0} persona(s)`,
       icon: Users,
-      color: 'bg-blue-500',
+      tone: 'info',
     },
     {
       label: 'Productos activos',
       value: overview.products.total_products || 0,
       helper: `${overview.products.services || 0} servicio(s) y ${overview.products.physical_products || 0} producto(s)`,
       icon: Package,
-      color: 'bg-accent-light',
+      tone: 'danger',
     },
   ]
 
@@ -241,16 +225,35 @@ export default function DashboardPage() {
     { name: 'Pagos', value: overview.payments.total_payments || 0 },
   ]
 
-  if (isLoading) {
+  if (loadingCompanies || isDashboardLoading) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center">
-        <Loader2 className="h-12 w-12 animate-spin text-primary-500" />
-        <p className="mt-4 text-sm font-semibold text-dark-light">Cargando tu panel de control...</p>
+      <div className="space-y-6 animate-pulse">
+        <div className="billify-surface p-8">
+          <div className="h-3 w-32 rounded-full bg-primary-100" />
+          <div className="mt-5 h-12 max-w-xl rounded-2xl bg-secondary-100" />
+          <div className="mt-4 h-4 max-w-3xl rounded-full bg-secondary-100" />
+          <div className="mt-2 h-4 max-w-2xl rounded-full bg-secondary-100" />
+          <div className="mt-8 grid gap-4 lg:grid-cols-2">
+            <div className="h-40 rounded-[24px] bg-primary-50" />
+            <div className="h-40 rounded-[24px] bg-primary-50" />
+          </div>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="billify-kpi-card h-36 bg-white/90" />
+          ))}
+        </div>
+
+        <div className="flex items-center justify-center py-2">
+          <Loader2 className="h-8 w-8 animate-spin text-primary-500" />
+          <p className="ml-3 text-sm font-semibold text-dark-light">Cargando tu panel de control...</p>
+        </div>
       </div>
     )
   }
 
-  if (companies.length === 0) {
+  if (needsCompanyOnboarding || companies.length === 0) {
     return (
       <div className="space-y-6">
         <div className="relative overflow-hidden rounded-[28px] border border-primary-500/20 bg-white shadow-[0_20px_60px_-24px_rgba(32,32,32,0.28)]">
@@ -334,17 +337,23 @@ export default function DashboardPage() {
               Revisa el estado de tu operación, detecta qué te falta para completar el flujo de facturación y entra directo a la siguiente acción importante.
             </p>
 
+            <div className="mt-5 inline-flex items-center rounded-full border border-primary-500/20 bg-primary-50 px-4 py-2 text-xs font-black uppercase tracking-[0.2em] text-primary-700">
+              Rol activo: {activeCompanyRoleLabel}
+            </div>
+
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 onClick={() => navigate('/app/facturas')}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
+                disabled={!can('create_invoice')}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-5 w-5" />
                 <span>Nueva factura</span>
               </button>
               <button
                 onClick={() => navigate('/app/reportes')}
-                className="inline-flex items-center gap-2 rounded-xl border-2 border-secondary-300 px-5 py-3 font-semibold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT"
+                disabled={!canAccessModule('reportes')}
+                className="inline-flex items-center gap-2 rounded-xl border-2 border-secondary-300 px-5 py-3 font-semibold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <FileSpreadsheet className="h-5 w-5" />
                 <span>Ir a reportes</span>
@@ -356,11 +365,11 @@ export default function DashboardPage() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-black uppercase tracking-[0.2em] text-primary-700">Progreso de configuración</p>
-                <p className="mt-2 text-3xl font-black text-dark-DEFAULT">{completedSteps}/4</p>
+                <p className="mt-2 text-3xl font-black text-dark-DEFAULT">{completedSteps}/{onboardingSteps.length || 1}</p>
                 <p className="mt-2 text-sm text-dark-light">
                   {firstPendingStep
                     ? `Siguiente paso recomendado: ${firstPendingStep.title}.`
-                    : 'Tu flujo base ya está completo. Ya puedes operar con normalidad.'}
+                    : 'Tu flujo base ya está completo o tu rol actual ya tiene un acceso más acotado.'}
                 </p>
               </div>
               {isRefreshing && <Loader2 className="h-5 w-5 animate-spin text-primary-500" />}
@@ -369,7 +378,7 @@ export default function DashboardPage() {
             <div className="mt-6 h-3 overflow-hidden rounded-full bg-secondary-200">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-primary-500 via-accent-light to-primary-500 transition-all"
-                style={{ width: `${(completedSteps / onboardingSteps.length) * 100}%` }}
+                style={{ width: `${setupProgress}%` }}
               />
             </div>
 
@@ -394,27 +403,29 @@ export default function DashboardPage() {
                   </span>
                 </button>
               ))}
+              {onboardingSteps.length === 0 ? (
+                <div className="rounded-2xl border border-primary-500/10 bg-white p-4">
+                  <p className="font-bold text-dark-DEFAULT">Tu rol actual es de consulta.</p>
+                  <p className="mt-1 text-sm leading-6 text-dark-light">
+                    Puedes revisar el estado del negocio, pero las acciones de configuración o captura dependen del rol que te asigne el propietario o administrador de la empresa.
+                  </p>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border-2 border-primary-500/20 bg-white p-4 shadow-md">
-        <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
-          <div className="flex items-center gap-3">
-            <Building2 className="h-5 w-5 text-primary-500" />
-            <select
-              value={selectedCompanyId || ''}
-              onChange={(event) => setSelectedCompanyId(event.target.value ? Number(event.target.value) : null)}
-              className="flex-1 rounded-xl border-2 border-secondary-300 px-4 py-3 font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500"
-            >
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.legal_name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none -ml-10 h-5 w-5 text-dark-light" />
+      <div className="rounded-2xl border border-primary-500/15 bg-primary-50/70 p-5 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-primary-700">Workspace activo</p>
+            <p className="mt-2 text-lg font-bold text-dark-DEFAULT">
+              {selectedCompany?.trade_name || selectedCompany?.legal_name || 'Sin empresa'}
+            </p>
+            <p className="mt-1 text-sm text-dark-light">
+              Todos los datos del dashboard se calculan con esta empresa. Si necesitas cambiar de contexto, usa el selector global del encabezado o del menú lateral.
+            </p>
           </div>
           <button
             onClick={() => navigate('/app/empresas')}
@@ -428,18 +439,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {statCards.map((stat) => (
-          <div key={stat.label} className="rounded-2xl border-2 border-primary-500/15 bg-white p-5 shadow-md">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-semibold text-dark-light">{stat.label}</p>
-                <p className="mt-3 text-2xl font-black text-dark-DEFAULT">{stat.value}</p>
-                <p className="mt-2 text-sm text-dark-light">{stat.helper}</p>
-              </div>
-              <div className={`${stat.color} rounded-2xl p-3 shadow-md`}>
-                <stat.icon className="h-6 w-6 text-white" />
-              </div>
-            </div>
-          </div>
+          <MetricCard key={stat.label} {...stat} />
         ))}
       </div>
 
@@ -509,7 +509,8 @@ export default function DashboardPage() {
             </div>
             <button
               onClick={() => navigate('/app/facturas')}
-              className="text-sm font-bold text-primary-700 transition hover:text-dark-DEFAULT"
+              disabled={!canAccessModule('facturas')}
+              className="text-sm font-bold text-primary-700 transition hover:text-dark-DEFAULT disabled:cursor-not-allowed disabled:opacity-50"
             >
               Ver todo
             </button>
@@ -521,7 +522,8 @@ export default function DashboardPage() {
               <p className="font-semibold text-dark-DEFAULT">Aún no hay facturas registradas</p>
               <button
                 onClick={() => navigate('/app/facturas')}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
+                disabled={!can('create_invoice')}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Plus className="h-5 w-5" />
                 <span>Crear primera factura</span>
@@ -532,7 +534,8 @@ export default function DashboardPage() {
               {recentInvoices.map((invoice) => (
                 <button
                   key={invoice.id}
-                  onClick={() => navigate('/app/facturas')}
+                  onClick={() => canAccessModule('facturas') && navigate('/app/facturas')}
+                  disabled={!canAccessModule('facturas')}
                   className="flex w-full items-center justify-between gap-4 rounded-2xl border border-primary-500/10 bg-primary-50/60 p-4 text-left transition hover:border-primary-500 hover:bg-primary-50"
                 >
                   <div>
@@ -561,32 +564,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid gap-3">
-            {[
-              {
-                label: 'Registrar cliente',
-                description: 'Carga un cliente nuevo y prepáralo para facturar.',
-                action: () => navigate('/app/clientes'),
-                icon: Users,
-              },
-              {
-                label: 'Registrar producto',
-                description: 'Agrega productos o servicios al catálogo.',
-                action: () => navigate('/app/productos'),
-                icon: Package,
-              },
-              {
-                label: 'Emitir factura',
-                description: 'Crea una factura con cliente, ítems e ITBIS.',
-                action: () => navigate('/app/facturas'),
-                icon: FileText,
-              },
-              {
-                label: 'Generar reporte',
-                description: 'Descarga ventas, ingresos o reportes fiscales.',
-                action: () => navigate('/app/reportes'),
-                icon: FileSpreadsheet,
-              },
-            ].map((item) => (
+            {quickActions.map((item) => (
               <button
                 key={item.label}
                 onClick={item.action}
@@ -604,6 +582,14 @@ export default function DashboardPage() {
                 <ArrowRight className="h-5 w-5 text-dark-light" />
               </button>
             ))}
+            {quickActions.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-secondary-300 bg-secondary-100 p-5">
+                <p className="font-bold text-dark-DEFAULT">No tienes acciones operativas habilitadas en esta empresa.</p>
+                <p className="mt-1 text-sm leading-6 text-dark-light">
+                  Tu acceso actual es de consulta. Si necesitas capturar clientes, productos, facturas o reportes, un owner o admin debe ampliar tu rol.
+                </p>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>

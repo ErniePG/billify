@@ -30,7 +30,7 @@ class SettingsAccessService:
     Gestiona acceso a configuracion por empresa.
     """
 
-    WRITE_ROLES = [CompanyRoles.OWNER, CompanyRoles.ADMIN, CompanyRoles.CONTADOR]
+    WRITE_ROLES = CompanyRoles.ADMIN_ROLES
 
     def __init__(self, supabase: Any) -> None:
         self.supabase = supabase
@@ -60,7 +60,8 @@ class SettingsAccessService:
         if user.get('is_super_admin'):
             return membership
 
-        if not membership or membership.get('company_role') not in self.WRITE_ROLES:
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in self.WRITE_ROLES:
             raise PermissionError('You do not have permission to update company settings')
 
         return membership

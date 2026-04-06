@@ -19,7 +19,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import toast from 'react-hot-toast'
 
-import { configuracionApi, empresasApi } from '../../hooks/useApi'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
+import { configuracionApi } from '../../hooks/useApi'
 import { useAuthStore } from '../../store/authStore'
 import {
   DEFAULT_USER_PREFERENCES,
@@ -64,16 +65,23 @@ const checkboxCardClass = 'rounded-xl border-2 border-primary-500/20 bg-primary-
 
 export default function ConfiguracionPage() {
   const { user, updateAvatar, updatePassword, updateProfile } = useAuthStore()
+  const {
+    companies,
+    activeCompany,
+    activeCompanyId: selectedCompanyId,
+    activeCompanyRoleLabel,
+    can,
+    isSuperAdmin,
+  } = useCompanyScope()
 
   const [activeTab, setActiveTab] = useState('perfil')
-  const [companies, setCompanies] = useState([])
-  const [selectedCompanyId, setSelectedCompanyId] = useState(null)
   const [userPreferences, setUserPreferences] = useState(getStoredUserPreferences())
   const [companySettings, setCompanySettings] = useState({ ...DEFAULT_COMPANY_SETTINGS })
   const [settingsMeta, setSettingsMeta] = useState({ user_persisted: true, company_persisted: true })
   const [avatarPreview, setAvatarPreview] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [loadingKey, setLoadingKey] = useState('')
+  const canManageCompanySettings = can('manage_settings') || isSuperAdmin
 
   const roleLabel = useMemo(() => {
     const labels = {
@@ -82,8 +90,20 @@ export default function ConfiguracionPage() {
       cajero: 'Cajero',
       user: 'Usuario',
     }
-    return labels[user?.role] || 'Usuario'
+    const rawRole = user?.roles?.name || user?.role?.name || user?.role
+    return labels[rawRole] || rawRole || 'Usuario'
   }, [user])
+
+  const visibleTabs = useMemo(
+    () =>
+      tabs.filter((tab) => {
+        if (['facturacion', 'email'].includes(tab.id)) {
+          return canManageCompanySettings && companies.length > 0
+        }
+        return true
+      }),
+    [canManageCompanySettings, companies.length]
+  )
 
   const {
     register: registerProfile,
@@ -109,22 +129,10 @@ export default function ConfiguracionPage() {
   }, [user, resetProfile])
 
   useEffect(() => {
-    const loadCompanies = async () => {
-      try {
-        const result = await empresasApi.getAll()
-        if (!result.success) throw new Error(result.error || 'Error loading companies')
-        const nextCompanies = result.data || []
-        setCompanies(nextCompanies)
-        if (nextCompanies.length > 0) {
-          setSelectedCompanyId(user?.company_id || nextCompanies[0].id)
-        }
-      } catch (error) {
-        console.error('Error loading companies:', error)
-      }
+    if (!visibleTabs.some((tab) => tab.id === activeTab)) {
+      setActiveTab('perfil')
     }
-
-    loadCompanies()
-  }, [user])
+  }, [activeTab, visibleTabs])
 
   useEffect(() => {
     const loadPreferences = async () => {
@@ -164,6 +172,11 @@ export default function ConfiguracionPage() {
   }, [selectedCompanyId])
 
   const saveSettings = async (payload, successMessage) => {
+    if (payload.company_settings && !canManageCompanySettings) {
+      toast.error('Tu rol actual no puede editar la configuración operativa de esta empresa')
+      return
+    }
+
     setLoadingKey(successMessage)
     try {
       const result = await configuracionApi.updatePreferences({
@@ -286,13 +299,13 @@ export default function ConfiguracionPage() {
         <div className="absolute top-0 left-0 h-1 w-full bg-gradient-to-r from-primary-500 via-accent-light to-primary-500" />
         <div className="pt-4">
           <h1 className="text-3xl font-bold text-dark-DEFAULT">Configuracion</h1>
-          <p className="mt-2 text-dark-light">Ajusta tu perfil, preferencias y experiencia en la app.</p>
+          <p className="mt-2 text-dark-light">Ajusta tu perfil, preferencias y la configuración operativa de la empresa activa.</p>
         </div>
       </div>
 
       <div className="rounded-xl border-2 border-primary-500/20 bg-white p-2 shadow-md">
         <div className="flex gap-2 overflow-x-auto">
-          {tabs.map((tab) => (
+          {visibleTabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
@@ -308,21 +321,18 @@ export default function ConfiguracionPage() {
       </div>
 
       {companies.length > 0 && ['facturacion', 'email'].includes(activeTab) && (
-        <div className="rounded-xl border-2 border-primary-500/20 bg-white p-4 shadow-md">
-          <div className="flex items-center gap-3">
-            <Building2 className="h-5 w-5 text-primary-500" />
-            <label className="text-sm font-semibold text-dark-light">Empresa:</label>
-            <select
-              value={selectedCompanyId || ''}
-              onChange={(event) => setSelectedCompanyId(Number(event.target.value))}
-              className="flex-1 rounded-lg border-2 border-secondary-300 px-3 py-2 font-semibold text-dark-DEFAULT focus:outline-none focus:ring-2 focus:ring-primary-500"
-            >
-              {companies.map((company) => (
-                <option key={company.id} value={company.id}>
-                  {company.legal_name}
-                </option>
-              ))}
-            </select>
+        <div className="rounded-xl border border-primary-500/15 bg-primary-50/80 p-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <Building2 className="mt-0.5 h-5 w-5 text-primary-500" />
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+              <p className="mt-2 font-bold text-dark-DEFAULT">
+                {activeCompany?.trade_name || activeCompany?.legal_name || 'Sin empresa'}
+              </p>
+              <p className="mt-1 text-sm text-dark-light">
+                Estás editando la configuración de esta empresa. Si necesitas otra, cámbiala desde el selector global del layout.
+              </p>
+            </div>
           </div>
         </div>
       )}
@@ -352,7 +362,15 @@ export default function ConfiguracionPage() {
               </div>
               <div className="flex-1">
                 <p className="text-lg font-bold text-dark-DEFAULT">{user?.email}</p>
-                <p className="text-sm text-dark-light">Rol actual: {roleLabel}</p>
+                <p className="text-sm text-dark-light">Rol global: {roleLabel}</p>
+                <p className="mt-1 text-sm text-dark-light">
+                  Rol en empresa activa: {companies.length > 0 ? activeCompanyRoleLabel : 'Sin empresa activa'}
+                </p>
+                {activeCompany ? (
+                  <p className="mt-1 text-xs font-semibold uppercase tracking-[0.18em] text-primary-700">
+                    {activeCompany.legal_name} · {activeCompanyRoleLabel}
+                  </p>
+                ) : null}
                 <label htmlFor="avatar-upload" className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 font-bold text-dark-DEFAULT transition hover:bg-primary-600">
                   <Upload className="h-4 w-4" />
                   <span>{loadingKey === 'avatar' ? 'Subiendo...' : 'Cambiar foto'}</span>

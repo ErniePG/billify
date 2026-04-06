@@ -9,6 +9,20 @@ const rootDir = fs.realpathSync.native(process.cwd())
 export default defineConfig({
   root: rootDir,
   plugins: [react()],
+  build: {
+    chunkSizeWarningLimit: 850,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-state': ['@supabase/supabase-js', '@tanstack/react-query', 'zustand'],
+          'vendor-forms': ['react-hook-form', '@hookform/resolvers', 'zod'],
+          'vendor-ui': ['lucide-react', 'react-hot-toast', 'clsx', 'tailwind-merge'],
+          'vendor-charts': ['recharts'],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': path.resolve(rootDir, './src'),

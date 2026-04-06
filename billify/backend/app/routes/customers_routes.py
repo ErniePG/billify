@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, request
 
 from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
+from app.utils.constants import CompanyRoles
 
 customers_bp = Blueprint('customers', __name__)
 
@@ -175,16 +176,35 @@ class CustomerController:
     def _check_access(self, user_id, company_id):
         result = (
             self.model.supabase.table('company_users')
-            .select('id')
+            .select('id, company_role, is_owner')
             .eq('user_id', user_id)
             .eq('company_id', company_id)
             .execute()
         )
-        return bool(result.data)
+        return result.data[0] if result.data else None
+
+    def _ensure_customer_view_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.CUSTOMER_VIEW_ROLES:
+            raise PermissionError('You do not have access to this company')
+        return membership
+
+    def _ensure_customer_write_access(self, user, company_id):
+        if user.get('is_super_admin'):
+            return None
+
+        membership = self._check_access(user['id'], company_id)
+        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
+        if not membership or role not in CompanyRoles.CUSTOMER_WRITE_ROLES:
+            raise PermissionError('Your role cannot manage customers in this company')
+        return membership
 
     def list_customers(self, user, company_id, search=None, customer_type=None):
-        if not user.get('is_super_admin') and not self._check_access(user['id'], company_id):
-            raise PermissionError('You do not have access to this company')
+        self._ensure_customer_view_access(user, company_id)
         customers = self.model.get_by_company(company_id, search, customer_type)
         stats = self.model.get_stats(company_id)
         return customers, stats
@@ -193,8 +213,7 @@ class CustomerController:
         customer = self.model.get_by_id(customer_id)
         if not customer:
             raise ValueError('Customer not found')
-        if not user.get('is_super_admin') and not self._check_access(user['id'], customer['company_id']):
-            raise PermissionError('You do not have access to this customer')
+        self._ensure_customer_view_access(user, customer['company_id'])
         return customer
 
     def create_customer(self, user, data):
@@ -207,8 +226,7 @@ class CustomerController:
         id_type = data.get('id_type', 'cedula')
         id_number = data['id_number']
 
-        if not user.get('is_super_admin') and not self._check_access(user['id'], company_id):
-            raise PermissionError('You do not have access to this company')
+        self._ensure_customer_write_access(user, company_id)
 
         is_valid, error = self.validator.validate_id(id_type, id_number)
         if not is_valid:
@@ -248,8 +266,7 @@ class CustomerController:
         if not customer:
             raise ValueError('Customer not found')
 
-        if not user.get('is_super_admin') and not self._check_access(user['id'], customer['company_id']):
-            raise PermissionError('You do not have access to this customer')
+        self._ensure_customer_write_access(user, customer['company_id'])
 
         if data.get('email') and not self.validator.validate_email(data['email']):
             raise ValueError('Invalid email format')
@@ -268,8 +285,7 @@ class CustomerController:
         customer = self.model.get_by_id(customer_id)
         if not customer:
             raise ValueError('Customer not found')
-        if not user.get('is_super_admin') and not self._check_access(user['id'], customer['company_id']):
-            raise PermissionError('You do not have access to this customer')
+        self._ensure_customer_write_access(user, customer['company_id'])
         self.model.deactivate(customer_id)
 
 
@@ -325,9 +341,12 @@ def stats_customers():
         company_id = request.args.get('company_id', type=int)
         if not company_id:
             return jsonify({'success': False, 'error': 'company_id is required'}), 400
-        model = CustomerModel()
-        stats = model.get_stats(company_id)
+        controller = CustomerController()
+        controller._ensure_customer_view_access(request.user, company_id)
+        stats = controller.model.get_stats(company_id)
         return jsonify({'success': True, 'data': stats}), 200
+    except PermissionError as error:
+        return jsonify({'success': False, 'error': str(error)}), 403
     except Exception as error:
         print(f'Error stats_customers: {error}')
         return jsonify({'success': False, 'error': str(error)}), 500

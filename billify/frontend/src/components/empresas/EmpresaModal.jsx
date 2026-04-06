@@ -86,7 +86,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
 
       if (result.success) {
         toast.success(isEditing ? 'Empresa actualizada exitosamente' : 'Empresa creada exitosamente')
-        onSuccess?.()
+        onSuccess?.(result.data || null)
       } else {
         throw new Error(result.error || 'Error al guardar empresa')
       }

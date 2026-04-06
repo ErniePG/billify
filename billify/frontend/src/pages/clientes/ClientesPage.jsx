@@ -1,264 +1,400 @@
-import { useEffect, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
   CreditCard,
   Edit,
   Loader2,
-  Mail,
-  Phone,
   Plus,
   Search,
   Trash2,
   UserCheck,
   Users,
 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 
 import ClienteModal from '../../components/clientes/ClienteModal'
-import { clientesApi, empresasApi } from '../../hooks/useApi'
-import { useAuthStore } from '../../store/authStore'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
+import EmptyState from '../../components/ui/EmptyState'
+import MetricCard from '../../components/ui/MetricCard'
+import PageIntro from '../../components/ui/PageIntro'
+import SurfaceCard from '../../components/ui/SurfaceCard'
+import { clientesApi } from '../../hooks/useApi'
+import {
+  invalidateCustomerWorkspace,
+  useCustomersWorkspaceQuery,
+} from '../../hooks/useWorkspaceQueries'
+import { formatCustomerType, formatIdNumber } from '../../utils/formatters'
+
+const EMPTY_CLIENTES = []
+const EMPTY_CUSTOMER_STATS = { total: 0, individuals: 0, companies: 0 }
 
 export default function ClientesPage() {
-  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const {
+    companies: empresas,
+    activeCompanyId: selectedCompanyId,
+    can,
+  } = useCompanyScope()
+  const navigate = useNavigate()
 
-  const [empresas, setEmpresas] = useState([])
-  const [selectedCompanyId, setSelectedCompanyId] = useState(null)
-  const [clientes, setClientes] = useState([])
-  const [stats, setStats] = useState({ total: 0, individuals: 0, companies: 0 })
-  const [isLoading, setIsLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
+  const [filterType, setFilterType] = useState('all')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedCliente, setSelectedCliente] = useState(null)
+  const canManageCustomers = can('manage_customers')
+  const deferredSearchTerm = useDeferredValue(searchTerm)
+  const customerFilters = useMemo(
+    () => ({
+      search: deferredSearchTerm.trim() || undefined,
+      customer_type: filterType !== 'all' ? filterType : undefined,
+    }),
+    [deferredSearchTerm, filterType]
+  )
+  const {
+    data: customersWorkspace,
+    isLoading,
+    isFetching,
+    error,
+  } = useCustomersWorkspaceQuery(selectedCompanyId, customerFilters)
+  const clientes = customersWorkspace?.customers ?? EMPTY_CLIENTES
+  const stats = customersWorkspace?.stats ?? EMPTY_CUSTOMER_STATS
 
   useEffect(() => {
-    const fetchEmpresas = async () => {
-      try {
-        const result = await empresasApi.getAll()
-        if (result.success && result.data?.length > 0) {
-          setEmpresas(result.data)
-          const defaultId = user?.company_id || result.data[0].id
-          setSelectedCompanyId(defaultId)
-        }
-      } catch (error) {
-        toast.error('Error al cargar empresas')
-      }
-    }
-    fetchEmpresas()
-  }, [user])
+    if (!error) return
 
-  useEffect(() => {
-    if (selectedCompanyId) fetchClientes()
-  }, [selectedCompanyId])
-
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      if (selectedCompanyId) fetchClientes()
-    }, 400)
-    return () => clearTimeout(timeout)
-  }, [searchTerm])
-
-  const fetchClientes = async () => {
-    if (!selectedCompanyId) return
-    setIsLoading(true)
-    try {
-      const result = await clientesApi.getAll(selectedCompanyId, {
-        search: searchTerm || undefined,
-      })
-      if (result.success) {
-        setClientes(result.data || [])
-        if (result.stats) setStats(result.stats)
-      } else {
-        throw new Error(result.error)
-      }
-    } catch (error) {
-      toast.error('Error al cargar clientes')
-    } finally {
-      setIsLoading(false)
-    }
-  }
+    console.error('Error loading customers:', error)
+    toast.error(error.message || 'Error al cargar clientes')
+  }, [error])
 
   const handleCreate = () => {
+    if (!canManageCustomers) {
+      toast.error('Tu rol actual no puede gestionar clientes en esta empresa')
+      return
+    }
     setSelectedCliente(null)
     setIsModalOpen(true)
   }
 
   const handleEdit = (cliente) => {
+    if (!canManageCustomers) {
+      toast.error('Tu rol actual no puede editar clientes en esta empresa')
+      return
+    }
     setSelectedCliente(cliente)
     setIsModalOpen(true)
   }
 
   const handleDelete = async (clienteId) => {
+    if (!canManageCustomers) {
+      toast.error('Tu rol actual no puede desactivar clientes en esta empresa')
+      return
+    }
     if (!confirm('¿Seguro de desactivar este cliente?')) return
+
     try {
       const result = await clientesApi.delete(clienteId)
-      if (result.success) {
-        toast.success('Cliente desactivado')
-        fetchClientes()
-      } else {
-        throw new Error(result.error)
-      }
+      if (!result.success) throw new Error(result.error || 'Error al desactivar cliente')
+
+      toast.success('Cliente desactivado')
+      await invalidateCustomerWorkspace(queryClient, selectedCompanyId)
     } catch (error) {
-      toast.error(error.message)
+      toast.error(error.message || 'Error al desactivar cliente')
     }
   }
 
-  const handleModalSuccess = () => {
+  const handleModalSuccess = async () => {
     setIsModalOpen(false)
     setSelectedCliente(null)
-    fetchClientes()
+
+    if (!selectedCompanyId) return
+    await invalidateCustomerWorkspace(queryClient, selectedCompanyId)
   }
 
-  const statCards = [
-    { label: 'Total Clientes', value: stats.total, color: 'bg-primary-500', icon: Users },
-    { label: 'Personas', value: stats.individuals, color: 'bg-accent-light', icon: UserCheck },
-    { label: 'Empresas', value: stats.companies, color: 'bg-dark-light', icon: CreditCard },
-    { label: 'Activos', value: stats.total, color: 'bg-green-500', icon: Users },
-  ]
+  const selectedCompany = empresas.find((empresa) => empresa.id === selectedCompanyId)
+  const companyShare = stats.total ? Math.round(((stats.companies || 0) / stats.total) * 100) : 0
+  const individualShare = stats.total ? Math.round(((stats.individuals || 0) / stats.total) * 100) : 0
+
+  const statCards = useMemo(
+    () => [
+      {
+        label: 'Clientes activos',
+        value: stats.total || 0,
+        helper: 'Base disponible para facturar y dar seguimiento.',
+        icon: Users,
+        tone: 'primary',
+      },
+      {
+        label: 'Personas fisicas',
+        value: stats.individuals || 0,
+        helper: `${individualShare}% de tu cartera actual`,
+        icon: UserCheck,
+        tone: 'dark',
+      },
+      {
+        label: 'Empresas / RNC',
+        value: stats.companies || 0,
+        helper: `${companyShare}% del total de clientes`,
+        icon: CreditCard,
+        tone: 'info',
+      },
+      {
+        label: 'Listos para cobrar',
+        value: stats.total || 0,
+        helper: 'Todos pueden usarse inmediatamente en nuevas facturas.',
+        icon: Building2,
+        tone: 'success',
+      },
+    ],
+    [companyShare, individualShare, stats]
+  )
+
+  const introAside = (
+    <div className="billify-surface-muted border-primary-500/20 bg-gradient-to-br from-primary-50 via-white to-white p-5">
+      <p className="billify-section-label">Segmentacion</p>
+      <div className="mt-5 space-y-3">
+        <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+          <p className="text-sm font-semibold text-dark-light">Empresa activa</p>
+          <p className="mt-2 billify-display text-xl font-bold text-dark-DEFAULT">
+            {selectedCompany?.trade_name || selectedCompany?.legal_name || 'Sin empresa'}
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Personas fisicas</p>
+            <p className="mt-2 text-2xl font-black text-dark-DEFAULT">{individualShare}%</p>
+          </div>
+          <div className="rounded-3xl border border-primary-500/12 bg-white p-4">
+            <p className="text-sm font-semibold text-dark-light">Empresas</p>
+            <p className="mt-2 text-2xl font-black text-dark-DEFAULT">{companyShare}%</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <div className="space-y-6">
-      <div className="relative">
-        <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-primary-500 via-accent-light to-primary-500" />
-        <div className="pt-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-dark-DEFAULT">Clientes</h1>
-            <p className="text-dark-light mt-2">Administra tu cartera de clientes</p>
-          </div>
+      <PageIntro
+        eyebrow="Directorio comercial"
+        title="Clientes mejor organizados para facturar, cobrar y dar seguimiento"
+        description="Concentra tu cartera en una vista mas util: empresa activa, filtros por tipo y un directorio limpio para editar o desactivar sin perder tiempo."
+        actions={
           <button
             onClick={handleCreate}
-            disabled={!selectedCompanyId}
-            className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+            disabled={!selectedCompanyId || !canManageCustomers}
+            className="inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-5 w-5" />
-            <span>Nuevo Cliente</span>
+            <span>Nuevo cliente</span>
           </button>
-        </div>
-      </div>
+        }
+        aside={introAside}
+      />
 
-      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4">
-        <div className="flex items-center space-x-3">
-          <Building2 className="h-5 w-5 text-primary-500 flex-shrink-0" />
-          <label className="text-sm font-semibold text-dark-light whitespace-nowrap">Empresa:</label>
-          <select
-            value={selectedCompanyId || ''}
-            onChange={(e) => setSelectedCompanyId(Number(e.target.value))}
-            className="flex-1 px-3 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold text-dark-DEFAULT"
-          >
-            {empresas.length === 0 && <option value="">Cargando empresas...</option>}
-            {empresas.map((empresa) => (
-              <option key={empresa.id} value={empresa.id}>{empresa.legal_name}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {statCards.map((stat, idx) => (
-          <div key={idx} className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-4 flex items-center space-x-4">
-            <div className={`${stat.color} p-3 rounded-xl`}>
-              <stat.icon className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-dark-light">{stat.label}</p>
-              <p className="text-xl font-bold text-dark-DEFAULT">{stat.value}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-dark-light" />
-          <input
-            type="text"
-            placeholder="Buscar por nombre, RNC o cedula..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-          />
-        </div>
-      </div>
-
-      {isLoading ? (
-        <div className="flex flex-col items-center justify-center py-20">
-          <Loader2 className="h-12 w-12 text-primary-500 animate-spin mb-4" />
-          <p className="text-dark-light font-semibold">Cargando clientes...</p>
-        </div>
-      ) : clientes.length === 0 ? (
-        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12 text-center">
-          <Users className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
-          <p className="text-lg font-semibold text-dark-DEFAULT">
-            {searchTerm ? 'Sin resultados' : 'No hay clientes registrados'}
-          </p>
-          {!searchTerm && (
-            <button onClick={handleCreate} className="mt-4 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-2 px-6 rounded-lg transition">
-              Crear primer cliente
-            </button>
-          )}
-        </div>
+      {!selectedCompanyId ? (
+        <EmptyState
+          icon={Building2}
+          title="Necesitas una empresa para crear clientes"
+          description="La cartera comercial siempre debe vivir dentro de una empresa. Crea o selecciona una para empezar a registrar clientes."
+          actionLabel="Ir a empresas"
+          onAction={() => navigate('/app/empresas')}
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {clientes.map((cliente) => (
-            <div key={cliente.id} className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6 hover:shadow-xl transition-all hover:scale-105">
-              <div className="flex items-start space-x-3 mb-4">
-                <div className="w-12 h-12 bg-primary-500 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  {cliente.avatar_url
-                    ? <img src={cliente.avatar_url} alt={cliente.name} className="w-full h-full object-cover" />
-                    : <Users className="h-6 w-6 text-dark-DEFAULT" />
-                  }
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-dark-DEFAULT truncate">{cliente.name}</h3>
-                  <p className="text-sm text-dark-light">{cliente.id_number}</p>
-                </div>
-              </div>
+        <>
+          <SurfaceCard
+            title="Contexto y filtros"
+            description="La empresa activa se toma del selector global. Aquí solo enfocas la vista por tipo de cliente y búsqueda comercial."
+            action={
+              <span className="rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.18em] text-primary-700">
+                {clientes.length} cliente(s)
+              </span>
+            }
+          >
+            <div className="rounded-3xl border border-primary-500/12 bg-primary-50/60 p-4">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+              <p className="mt-2 font-bold text-dark-DEFAULT">
+                {selectedCompany?.trade_name || selectedCompany?.legal_name || 'Sin empresa'}
+              </p>
+              <p className="mt-1 text-sm text-dark-light">
+                Cambia la empresa desde el encabezado si quieres trabajar otra cartera.
+              </p>
+            </div>
 
-              <div className="mb-4">
-                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border-2 ${
-                  cliente.customer_type === 'empresa'
-                    ? 'bg-accent-light/20 text-dark-DEFAULT border-primary-500'
-                    : 'bg-secondary-200 text-dark-DEFAULT border-secondary-400'
-                }`}>
-                  {cliente.customer_type === 'empresa' ? 'Empresa' : 'Persona'}
-                </span>
-              </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-[0.85fr_1.2fr]">
+              <select value={filterType} onChange={(event) => setFilterType(event.target.value)} className="billify-select">
+                <option value="all">Todos los tipos</option>
+                <option value="persona">Personas fisicas</option>
+                <option value="empresa">Empresas / RNC</option>
+              </select>
 
-              <div className="space-y-2 mb-4">
-                {cliente.phone && (
-                  <div className="flex items-center text-sm text-dark-light">
-                    <Phone className="h-4 w-4 mr-2 text-primary-500 flex-shrink-0" />
-                    <span className="truncate">{cliente.phone}</span>
-                  </div>
-                )}
-                {cliente.email && (
-                  <div className="flex items-center text-sm text-dark-light">
-                    <Mail className="h-4 w-4 mr-2 text-primary-500 flex-shrink-0" />
-                    <span className="truncate">{cliente.email}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center space-x-2 pt-4 border-t-2 border-primary-500/20">
-                <button
-                  onClick={() => handleEdit(cliente)}
-                  className="flex-1 p-2 bg-accent-light hover:bg-primary-500 text-dark-DEFAULT font-semibold rounded-lg transition flex items-center justify-center space-x-1"
-                >
-                  <Edit className="h-4 w-4" />
-                  <span className="text-sm">Editar</span>
-                </button>
-                <button
-                  onClick={() => handleDelete(cliente.id)}
-                  className="p-2 bg-red-500 hover:bg-red-600 text-white rounded-lg transition"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-dark-light" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(event) => setSearchTerm(event.target.value)}
+                  placeholder="Buscar por nombre, RNC, cedula o correo..."
+                  className="billify-input pl-12"
+                />
               </div>
             </div>
-          ))}
-        </div>
+          </SurfaceCard>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {statCards.map((card) => (
+              <MetricCard key={card.label} {...card} />
+            ))}
+          </div>
+
+          <SurfaceCard
+            title="Directorio de clientes"
+            description="Vista preparada para trabajar rapido: identifica tipo, contacto principal y acciones sin saturar la pantalla."
+            action={isLoading || isFetching ? <Loader2 className="h-5 w-5 animate-spin text-primary-500" /> : null}
+          >
+            {isLoading ? (
+              <div className="flex min-h-[300px] flex-col items-center justify-center">
+                <Loader2 className="h-12 w-12 animate-spin text-primary-500" />
+                <p className="mt-4 text-sm font-semibold text-dark-light">Cargando clientes...</p>
+              </div>
+            ) : clientes.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title={searchTerm || filterType !== 'all' ? 'No encontramos clientes con esos filtros' : 'Todavia no tienes clientes registrados'}
+              description={
+                  searchTerm || filterType !== 'all'
+                    ? 'Prueba con otra combinacion de busqueda o cambia el tipo de cliente para ampliar la lista.'
+                    : 'Registra tu primer cliente para comenzar a facturar con un flujo completo y ordenado.'
+                }
+                actionLabel={searchTerm || filterType !== 'all' ? 'Limpiar filtros' : canManageCustomers ? 'Crear primer cliente' : 'Ver empresas'}
+                onAction={searchTerm || filterType !== 'all' ? () => {
+                  setSearchTerm('')
+                  setFilterType('all')
+                } : canManageCustomers ? handleCreate : () => navigate('/app/empresas')}
+              />
+            ) : (
+              <>
+                <div className="hidden lg:block billify-table-wrap">
+                  <div className="overflow-x-auto">
+                    <table className="billify-table">
+                      <thead>
+                        <tr>
+                          <th>Cliente</th>
+                          <th>Tipo</th>
+                          <th>Identificacion</th>
+                          <th>Contacto</th>
+                          <th>Estado</th>
+                          <th className="text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {clientes.map((cliente) => (
+                          <tr key={cliente.id}>
+                            <td>
+                              <div className="flex items-start gap-3">
+                                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-50 text-primary-700">
+                                  {cliente.avatar_url ? (
+                                    <img src={cliente.avatar_url} alt={cliente.name} className="h-11 w-11 rounded-2xl object-cover" />
+                                  ) : (
+                                    <Users className="h-5 w-5" />
+                                  )}
+                                </div>
+                                <div>
+                                  <p className="font-bold text-dark-DEFAULT">{cliente.name}</p>
+                                  {cliente.address ? <p className="mt-1 max-w-[260px] truncate text-xs text-dark-light">{cliente.address}</p> : null}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <span className="rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700">
+                                {formatCustomerType(cliente.customer_type)}
+                              </span>
+                            </td>
+                            <td>{formatIdNumber(cliente.id_number || '', cliente.id_type)}</td>
+                            <td>
+                              <div className="space-y-1">
+                                <p className="text-sm text-dark-DEFAULT">{cliente.phone || 'Sin telefono'}</p>
+                                <p className="text-xs text-dark-light">{cliente.email || 'Sin correo'}</p>
+                              </div>
+                            </td>
+                            <td>
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                                Activo
+                              </span>
+                            </td>
+                            <td>
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => handleEdit(cliente)}
+                                  disabled={!canManageCustomers}
+                                  className="inline-flex items-center gap-2 rounded-xl border border-secondary-300 px-3 py-2 text-xs font-bold text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT"
+                                >
+                                  <Edit className="h-3.5 w-3.5" />
+                                  <span>Editar</span>
+                                </button>
+                                <button
+                                  onClick={() => handleDelete(cliente.id)}
+                                  disabled={!canManageCustomers}
+                                  className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-600 transition hover:bg-red-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Desactivar</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="space-y-4 lg:hidden">
+                  {clientes.map((cliente) => (
+                    <article key={cliente.id} className="rounded-[24px] border border-primary-500/15 bg-white p-5 shadow-[0_18px_34px_-28px_rgba(32,32,32,0.28)]">
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-primary-700">
+                          {cliente.avatar_url ? (
+                            <img src={cliente.avatar_url} alt={cliente.name} className="h-12 w-12 rounded-2xl object-cover" />
+                          ) : (
+                            <Users className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-dark-DEFAULT">{cliente.name}</p>
+                          <p className="mt-1 text-sm text-dark-light">{formatIdNumber(cliente.id_number || '', cliente.id_type)}</p>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Tipo</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatCustomerType(cliente.customer_type)}</p>
+                        </div>
+                        <div className="rounded-2xl bg-primary-50/60 p-3">
+                          <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Contacto</p>
+                          <p className="mt-2 text-sm font-semibold text-dark-DEFAULT">{cliente.phone || 'Sin telefono'}</p>
+                          <p className="mt-1 text-xs text-dark-light">{cliente.email || 'Sin correo'}</p>
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button onClick={() => handleEdit(cliente)} disabled={!canManageCustomers} className="rounded-xl border border-secondary-300 px-4 py-2 text-sm font-semibold text-dark-light disabled:opacity-50">
+                          Editar
+                        </button>
+                        <button onClick={() => handleDelete(cliente.id)} disabled={!canManageCustomers} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 disabled:opacity-50">
+                          Desactivar
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </SurfaceCard>
+        </>
       )}
 
-      {isModalOpen && (
+      {isModalOpen ? (
         <ClienteModal
           cliente={selectedCliente}
           companyId={selectedCompanyId}
@@ -268,7 +404,7 @@ export default function ClientesPage() {
           }}
           onSuccess={handleModalSuccess}
         />
-      )}
+      ) : null}
     </div>
   )
 }

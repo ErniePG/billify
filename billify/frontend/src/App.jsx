@@ -1,65 +1,59 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
 import { useAuthStore } from './store/authStore'
 import ProtectedRoute from './components/common/ProtectedRoute'
+import RouteLoader from './components/common/RouteLoader'
+import { useCompanyScope } from './hooks/useCompanyScope'
 import { applyUserPreferences, getStoredUserPreferences } from './utils/userPreferences'
-
-// Layouts
-import DashboardLayout from './layouts/DashboardLayout'
-
-// Pages - Auth
-import LoginPage from './pages/auth/LoginPage'
-import RegisterPage from './pages/auth/RegisterPage'
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
-import ResetPasswordPage from './pages/auth/ResetPasswordPage'
-
-// Pages - Public
-import LandingPage from './pages/LandingPage'
-
-// Pages - Usuarios/Roles
-import UsuariosPage from './pages/usuarios/UsuariosPage'
-
-// Pages - Dashboard
-import DashboardPage from './pages/dashboard/DashboardPage'
-
-// Pages - Clientes
-import ClientesPage from './pages/clientes/ClientesPage'
-
-// Pages - Facturas
-import FacturasPage from './pages/facturas/FacturasPage'
-
-// Pages - Productos
-import ProductosPage from './pages/productos/ProductosPage'
-
-// Pages - Empresas
-import EmpresasPage from './pages/empresas/EmpresasPage'
-
-// Pages - Pagos
-import PagosPage from './pages/pagos/PagosPage'
-
-// Pages - Reportes
-import ReportesPage from './pages/reportes/ReportesPage'
-
-// Pages - Configuracion
-import ConfiguracionPage from './pages/configuracion/ConfiguracionPage'
-
-
-// Pages - Error
-import NotFoundPage from './pages/NotFoundPage'
-import UnauthorizedPage from './pages/UnauthorizedPage'
+import {
+  ClientesPageScreen,
+  ConfiguracionPageScreen,
+  DashboardLayoutScreen,
+  DashboardPageScreen,
+  EmpresasPageScreen,
+  FacturasPageScreen,
+  ForgotPasswordPageScreen,
+  LandingPageScreen,
+  LoginPageScreen,
+  NotFoundPageScreen,
+  PagosPageScreen,
+  RegisterPageScreen,
+  ReportesPageScreen,
+  ResetPasswordPageScreen,
+  UnauthorizedPageScreen,
+  UsuariosPageScreen,
+  ProductosPageScreen,
+} from './routes/lazyScreens'
 
 // Configurar React Query
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       retry: 1,
-      staleTime: 5 * 60 * 1000, // 5 minutos
+      staleTime: 5 * 60 * 1000,
+      gcTime: 15 * 60 * 1000,
     },
   },
 })
+
+function WorkspaceRedirect({ target = '/app/dashboard' }) {
+  const { user, loading } = useAuthStore()
+  const { loadingCompanies, companiesInitialized, needsCompanyOnboarding } = useCompanyScope()
+
+  if (loading || (user && (!companiesInitialized || (loadingCompanies && !needsCompanyOnboarding)))) {
+    return <RouteLoader />
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />
+  }
+
+  return <Navigate to={needsCompanyOnboarding ? '/app/empresas' : target} replace />
+}
 
 function App() {
   const { initialize } = useAuthStore()
@@ -72,71 +66,149 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <Router>
-        <Routes>
+        <Suspense fallback={<RouteLoader />}>
+          <Routes>
 
-          {/* Landing Page */}
-          <Route path="/" element={<LandingPage />} />
+            {/* Landing Page */}
+            <Route path="/" element={<LandingPageScreen />} />
 
-          {/* Rutas públicas */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/unauthorized" element={<UnauthorizedPage />} />
+            {/* Rutas públicas */}
+            <Route path="/login" element={<LoginPageScreen />} />
+            <Route path="/register" element={<RegisterPageScreen />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPageScreen />} />
+            <Route path="/reset-password" element={<ResetPasswordPageScreen />} />
+            <Route path="/unauthorized" element={<UnauthorizedPageScreen />} />
 
-          {/* Rutas protegidas */}
-          <Route
-            path="/app"
-            element={
-              <ProtectedRoute>
-                <DashboardLayout />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<Navigate to="dashboard" replace />} />
-            
-            <Route path="usuarios" element={<UsuariosPage />} />
-            <Route path="dashboard" element={<DashboardPage />} />
-            <Route path="facturas" element={<FacturasPage />} />
-            <Route path="clientes" element={<ClientesPage />} />
-            <Route path="productos" element={<ProductosPage />} />
-            <Route path="empresas" element={<EmpresasPage />} />
-            <Route path="pagos" element={<PagosPage />} />
-            <Route path="reportes" element={<ReportesPage />} />
-            <Route path="configuracion" element={<ConfiguracionPage />} />
-            
-          </Route>
+            {/* Redirects legacy */}
+            <Route path="/dashboard" element={<WorkspaceRedirect target="/app/dashboard" />} />
+            <Route path="/facturas" element={<WorkspaceRedirect target="/app/facturas" />} />
+            <Route path="/clientes" element={<WorkspaceRedirect target="/app/clientes" />} />
+            <Route path="/productos" element={<WorkspaceRedirect target="/app/productos" />} />
+            <Route path="/empresas" element={<WorkspaceRedirect target="/app/empresas" />} />
+            <Route path="/pagos" element={<WorkspaceRedirect target="/app/pagos" />} />
+            <Route path="/reportes" element={<WorkspaceRedirect target="/app/reportes" />} />
+            <Route path="/configuracion" element={<WorkspaceRedirect target="/app/configuracion" />} />
+            <Route path="/usuarios" element={<WorkspaceRedirect target="/app/usuarios" />} />
 
-          {/* 404 */}
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes> 
+            <Route
+              path="/app"
+              element={
+                <ProtectedRoute>
+                  <DashboardLayoutScreen />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<WorkspaceRedirect />} />
+
+              <Route
+                path="usuarios"
+                element={
+                  <ProtectedRoute requireSuperAdmin>
+                    <UsuariosPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="dashboard"
+                element={
+                  <ProtectedRoute requiredModule="dashboard">
+                    <DashboardPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="facturas"
+                element={
+                  <ProtectedRoute requiredModule="facturas">
+                    <FacturasPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="clientes"
+                element={
+                  <ProtectedRoute requiredModule="clientes">
+                    <ClientesPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="productos"
+                element={
+                  <ProtectedRoute requiredModule="productos">
+                    <ProductosPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="empresas"
+                element={
+                  <ProtectedRoute requiredModule="empresas" allowWithoutCompany>
+                    <EmpresasPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="pagos"
+                element={
+                  <ProtectedRoute requiredModule="pagos">
+                    <PagosPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="reportes"
+                element={
+                  <ProtectedRoute requiredModule="reportes">
+                    <ReportesPageScreen />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="configuracion" element={<ConfiguracionPageScreen />} />
+            </Route>
+
+            {/* 404 */}
+            <Route path="*" element={<NotFoundPageScreen />} />
+          </Routes>
+        </Suspense>
       </Router>
 
       {/* Toast notifications */}
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          duration: 4000,
-          style: {
-            background: '#363636',
-            color: '#fff',
-          },
-          success: {
-            duration: 3000,
-            iconTheme: {
-              primary: '#10b981',
-              secondary: '#fff',
-            },
-          },
-          error: {
+        <Toaster
+          position="top-right"
+          toastOptions={{
             duration: 4000,
-            iconTheme: {
-              primary: '#ef4444',
-              secondary: '#fff',
+            style: {
+              background: '#202020',
+              color: '#fffef7',
+              border: '1px solid rgba(255, 209, 0, 0.24)',
+              borderRadius: '18px',
+              boxShadow: '0 18px 34px -18px rgba(32, 32, 32, 0.45)',
             },
-          },
-        }}
-      />
+            success: {
+              duration: 3000,
+              style: {
+                background: '#202020',
+                color: '#fffef7',
+              },
+              iconTheme: {
+                primary: '#10b981',
+                secondary: '#fffef7',
+              },
+            },
+            error: {
+              duration: 4000,
+              style: {
+                background: '#202020',
+                color: '#fffef7',
+              },
+              iconTheme: {
+                primary: '#ef4444',
+                secondary: '#fffef7',
+              },
+            },
+          }}
+        />
     </QueryClientProvider>
   )
 }

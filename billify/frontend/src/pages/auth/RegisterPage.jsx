@@ -68,10 +68,15 @@ const onSubmit = async (data) => {
           {/* Logo & Brand */}
           <div className="mb-8 text-center">
             <img
-              src="/billify-logo.png"
+              src="/branding/billify-logo.png"
               alt="Billify"
-              className="h-20 w-auto mx-auto drop-shadow-md mb-2"
+              className="h-36 sm:h-40 w-auto max-w-[320px] mx-auto drop-shadow-md mb-3"
               onError={(e) => {
+                if (!e.target.dataset.fallbackTried) {
+                  e.target.dataset.fallbackTried = 'true'
+                  e.target.src = '/billify-logo.png'
+                  return
+                }
                 e.target.style.display = 'none'
                 e.target.nextSibling.style.display = 'block'
               }}

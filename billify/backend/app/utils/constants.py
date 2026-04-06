@@ -19,8 +19,29 @@ class CompanyRoles:
     # Roles con permisos de administración
     ADMIN_ROLES = [OWNER, ADMIN]
 
+    # Roles que pueden consultar facturas
+    INVOICE_VIEW_ROLES = [OWNER, ADMIN, CAJERO, CONTADOR, VENDEDOR]
+
     # Roles que pueden crear facturas
-    INVOICE_ROLES = [OWNER, ADMIN, CAJERO, CONTADOR, VENDEDOR]
+    INVOICE_WRITE_ROLES = [OWNER, ADMIN, CAJERO, VENDEDOR]
+
+    # Roles que pueden registrar y consultar pagos
+    PAYMENT_ROLES = [OWNER, ADMIN, CONTADOR, CAJERO]
+
+    # Roles que pueden generar y consultar reportes
+    REPORT_ROLES = [OWNER, ADMIN, CONTADOR]
+
+    # Roles que pueden consultar clientes
+    CUSTOMER_VIEW_ROLES = [OWNER, ADMIN, CAJERO, CONTADOR, VENDEDOR]
+
+    # Roles que pueden administrar clientes
+    CUSTOMER_WRITE_ROLES = [OWNER, ADMIN, CAJERO, VENDEDOR]
+
+    # Roles que pueden consultar productos
+    PRODUCT_VIEW_ROLES = [OWNER, ADMIN, CAJERO, CONTADOR, VENDEDOR]
+
+    # Roles que pueden administrar productos
+    PRODUCT_WRITE_ROLES = [OWNER, ADMIN]
 
     # Roles que pueden anular facturas
     VOID_ROLES = [OWNER, ADMIN]

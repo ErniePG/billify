@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { 
   X, Save, Plus, Trash2, Search,
   User, Building2, Calendar, FileText,
@@ -6,9 +6,14 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
+import { useInvoiceCatalogsQuery } from '../../hooks/useWorkspaceQueries'
 import { calcDueDate, formatCurrency, todayISO } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
+const EMPTY_CLIENTES = []
+const EMPTY_PRODUCTOS = []
+const EMPTY_SUCURSALES = []
+
 const buildInvoiceForm = (companySettings = {}) => {
   const issueDate = todayISO()
   const paymentTermsDays = Number.parseInt(companySettings.payment_terms_days, 10) || 0
@@ -27,15 +32,17 @@ const buildInvoiceForm = (companySettings = {}) => {
 
 export default function FacturaModal({ factura, empresaId, modo = 'crear', onClose, onSuccess }) {
   const [loading, setLoading] = useState(false)
-  const [loadingData, setLoadingData] = useState(false)
   const { companySettings } = useCompanySettings(empresaId, { enabled: Boolean(empresaId) })
   const currency = companySettings.currency
   const defaultTaxRate = companySettings.tax_rate || 18
-
-  // Catálogos
-  const [clientes, setClientes] = useState([])
-  const [productos, setProductos] = useState([])
-  const [sucursales, setSucursales] = useState([])
+  const {
+    data: invoiceCatalogs,
+    isLoading: loadingData,
+    error: catalogsError,
+  } = useInvoiceCatalogsQuery(empresaId, { enabled: Boolean(empresaId) && modo === 'crear' })
+  const clientes = invoiceCatalogs?.customers ?? EMPTY_CLIENTES
+  const productos = invoiceCatalogs?.products ?? EMPTY_PRODUCTOS
+  const sucursales = invoiceCatalogs?.branches ?? EMPTY_SUCURSALES
 
   // FormData con los nuevos nombres de columna
   const [formData, setFormData] = useState(() => buildInvoiceForm(companySettings))
@@ -46,12 +53,26 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   const [showProductoSearch, setShowProductoSearch] = useState(false)
 
   useEffect(() => {
-    if (empresaId) cargarCatalogos()
-  }, [empresaId])
+    if (modo !== 'ver' || !factura) return
+
+    setFormData({
+      branch_id: factura.branch_id,
+      customer_id: factura.customer_id,
+      issue_date: factura.issue_date,
+      due_date: factura.due_date || '',
+      items: factura.items || [],
+      discount_percent: factura.discount_percent || 0,
+      notes: factura.notes || '',
+      terms: factura.terms || ''
+    })
+  }, [factura, modo])
 
   useEffect(() => {
-    if (modo === 'ver' && factura) cargarFacturaCompleta()
-  }, [modo, factura])
+    if (!catalogsError) return
+
+    console.error('Error cargando catálogos de factura:', catalogsError)
+    toast.error(catalogsError.message || 'Error al cargar datos necesarios')
+  }, [catalogsError])
 
   useEffect(() => {
     if (modo !== 'crear') return
@@ -63,59 +84,19 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     }))
   }, [companySettings.default_invoice_notes, companySettings.payment_terms_days, modo])
 
-  const cargarCatalogos = async () => {
-    setLoadingData(true)
-    try {
-      const token = localStorage.getItem('token')
+  useEffect(() => {
+    if (modo !== 'crear' || !sucursales.length) return
 
-      // Nuevos endpoints: /customers, /products, /branches con company_id
-      const [clientesRes, productosRes, sucursalesRes] = await Promise.all([
-        fetch(`${API_URL}/customers?company_id=${empresaId}`, { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch(`${API_URL}/products?company_id=${empresaId}`, { headers: { 'Authorization': `Bearer ${token}` } }),
-        fetch(`${API_URL}/branches?company_id=${empresaId}`, { headers: { 'Authorization': `Bearer ${token}` } })
-      ])
+    setFormData((prev) => {
+      if (prev.branch_id) return prev
 
-      const clientesData = await clientesRes.json()
-      const productosData = await productosRes.json()
-      const sucursalesData = await sucursalesRes.json()
-
-      if (clientesData.success) setClientes(clientesData.data || [])
-      if (productosData.success) setProductos(productosData.data || [])
-
-      // branches retorna data.data (consistente, no data.sucursales)
-      if (sucursalesData.success) {
-        const branches = sucursalesData.data || []
-        setSucursales(branches)
-
-        if (branches.length > 0) {
-          // is_main en lugar de is_principal
-          const principal = branches.find(s => s.is_main)
-          setFormData(prev => ({
-            ...prev,
-            branch_id: (principal || branches[0]).id
-          }))
-        }
+      const principal = sucursales.find((sucursal) => sucursal.is_main)
+      return {
+        ...prev,
+        branch_id: (principal || sucursales[0]).id,
       }
-    } catch (error) {
-      console.error('Error cargando catálogos:', error)
-      toast.error('Error al cargar datos necesarios')
-    } finally { setLoadingData(false) }
-  }
-
-  const cargarFacturaCompleta = () => {
-    if (!factura) return
-    // Mapear desde los nuevos nombres de columna
-    setFormData({
-      branch_id: factura.branch_id,
-      customer_id: factura.customer_id,
-      issue_date: factura.issue_date,
-      due_date: factura.due_date || '',
-      items: factura.items || [],
-      discount_percent: factura.discount_percent || 0,
-      notes: factura.notes || '',
-      terms: factura.terms || ''
     })
-  }
+  }, [modo, sucursales])
 
   const handleChange = (e) => {
     const { name, value } = e.target
@@ -288,19 +269,25 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   }
 
   // Filtrar productos — name / code en lugar de nombre / codigo
-  const productosDisponibles = productos.filter(
-    (producto) => !formData.items.some((item) => item.product_id === producto.id)
+  const productosDisponibles = useMemo(
+    () => productos.filter((producto) => !formData.items.some((item) => item.product_id === producto.id)),
+    [formData.items, productos]
   )
 
-  const productosFiltrados = productosDisponibles.filter((producto) => {
+  const productosFiltrados = useMemo(() => {
     const search = searchProducto.trim().toLowerCase()
-    if (!search) return true
 
-    return (
-      producto.name?.toLowerCase().includes(search) ||
-      producto.code?.toLowerCase().includes(search)
-    )
-  }).slice(0, 8)
+    return productosDisponibles
+      .filter((producto) => {
+        if (!search) return true
+
+        return (
+          producto.name?.toLowerCase().includes(search) ||
+          producto.code?.toLowerCase().includes(search)
+        )
+      })
+      .slice(0, 8)
+  }, [productosDisponibles, searchProducto])
 
   if (!empresaId && modo === 'crear') return null
 
