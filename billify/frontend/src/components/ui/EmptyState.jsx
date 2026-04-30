@@ -18,8 +18,8 @@ export default function EmptyState({
           <Icon className="h-8 w-8" />
         </div>
       ) : null}
-      <h3 className="billify-display text-2xl font-bold text-dark-DEFAULT">{title}</h3>
-      {description ? <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-dark-light">{description}</p> : null}
+      <h3 className="billify-display text-[1.6rem] font-bold text-dark-DEFAULT">{title}</h3>
+      {description ? <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-dark-light">{description}</p> : null}
       {(actionLabel || secondaryLabel) && (
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           {actionLabel ? (

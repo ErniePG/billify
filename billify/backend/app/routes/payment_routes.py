@@ -10,6 +10,8 @@ from flask import Blueprint, jsonify, request
 
 from app.middleware.permissions_middleware import token_required
 from app.services.PaymentService import PaymentRequestContext, PaymentService
+from app.services.stripe_gateway import StripeConfigurationError, StripeGatewayError, StripeSignatureError
+from app.services.stripe_payment_service import StripePaymentService
 
 payments_bp = Blueprint('payments', __name__)
 
@@ -58,6 +60,16 @@ class PaymentController:
         Retorna estadisticas de pagos.
         """
         return self.service.get_stats(user, company_id)
+
+    def send_receivable_reminder(
+        self,
+        user: dict[str, Any],
+        invoice_id: int,
+        ip_address: str = '',
+        user_agent: str = '',
+    ) -> dict[str, Any]:
+        context = PaymentRequestContext(ip_address=ip_address, user_agent=user_agent)
+        return self.service.send_receivable_reminder(user, invoice_id, context)
 
 
 @payments_bp.route('/payments', methods=['GET'])
@@ -175,6 +187,31 @@ def get_receivables():
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
+@payments_bp.route('/payments/receivables/<int:invoice_id>/send-reminder', methods=['POST'])
+@token_required
+def send_receivable_reminder(invoice_id: int):
+    """POST /api/payments/receivables/:invoice_id/send-reminder"""
+    try:
+        controller = PaymentController()
+        payload = controller.send_receivable_reminder(
+            request.user,
+            invoice_id,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
+        return jsonify({'success': True, 'data': payload}), 200
+    except PermissionError as error:
+        return jsonify({'success': False, 'error': str(error)}), 403
+    except ValueError as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except Exception as error:
+        print(f'Error send_receivable_reminder: {error}')
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(error)}), 500
+
+
 @payments_bp.route('/payments/stats', methods=['GET'])
 @token_required
 def get_payment_stats():
@@ -195,6 +232,64 @@ def get_payment_stats():
         return jsonify({'success': False, 'error': str(error)}), 400
     except Exception as error:
         print(f'Error get_payment_stats: {error}')
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(error)}), 500
+
+@payments_bp.route('/public/invoices/<int:invoice_id>/pay/<verification_code>', methods=['POST'])
+def create_public_invoice_checkout_session(invoice_id: int, verification_code: str):
+    """POST /api/public/invoices/:id/pay/:code - Crea Checkout Session para la factura."""
+    try:
+        service = StripePaymentService()
+        payload = service.create_public_checkout_session(invoice_id, verification_code)
+        return jsonify({'success': True, 'data': payload}), 200
+    except (ValueError, StripeConfigurationError, StripeGatewayError) as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except Exception as error:
+        print(f'Error create_public_invoice_checkout_session: {error}')
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(error)}), 500
+
+
+@payments_bp.route('/public/invoices/<int:invoice_id>/pay/<verification_code>/status', methods=['GET'])
+def get_public_invoice_checkout_status(invoice_id: int, verification_code: str):
+    """GET /api/public/invoices/:id/pay/:code/status?session_id=cs_xxx"""
+    try:
+        session_id = str(request.args.get('session_id') or '').strip()
+        if not session_id:
+            return jsonify({'success': False, 'error': 'session_id is required'}), 400
+
+        service = StripePaymentService()
+        payload = service.get_public_checkout_status(invoice_id, verification_code, session_id)
+        return jsonify({'success': True, 'data': payload}), 200
+    except (ValueError, StripeConfigurationError, StripeGatewayError) as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except Exception as error:
+        print(f'Error get_public_invoice_checkout_status: {error}')
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(error)}), 500
+
+
+@payments_bp.route('/public/payments/stripe/webhook', methods=['POST'])
+def stripe_webhook():
+    """POST /api/public/payments/stripe/webhook - Confirma pagos desde Stripe."""
+    try:
+        payload = request.get_data(as_text=True)
+        signature = request.headers.get('Stripe-Signature')
+        service = StripePaymentService()
+        result = service.handle_webhook(payload, signature)
+        return jsonify({'success': True, 'data': result}), 200
+    except StripeSignatureError as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except (ValueError, StripeConfigurationError, StripeGatewayError) as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except Exception as error:
+        print(f'Error stripe_webhook: {error}')
         import traceback
 
         traceback.print_exc()

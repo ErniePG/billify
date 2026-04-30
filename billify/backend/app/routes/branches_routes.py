@@ -1,9 +1,18 @@
-"""Official branches routes module."""
-
 from flask import Blueprint, jsonify, request
 
 from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
+from app.services.AuditService import AuditService
+from app.utils.company_permissions import CompanyPermissionService
+from app.utils.constants import AuditActions
+from app.utils.invoice_sequences import (
+    build_invoice_sequence_snapshot,
+    ensure_branch_invoice_sequence,
+    sync_branch_invoice_sequence_prefix,
+    update_branch_invoice_sequence,
+)
+from app.utils.validators import EMAIL_VALIDATION_MESSAGE, validate_email as validate_email_address
+
 
 branches_bp = Blueprint('branches', __name__)
 
@@ -51,6 +60,26 @@ class BranchModel:
             branch['company_name'] = branch['companies']['legal_name']
             del branch['companies']
         return branch
+
+    def get_active_sequences(self, branch_ids):
+        if not branch_ids:
+            return {}
+
+        result = (
+            self.supabase.table('invoice_sequences')
+            .select('*')
+            .in_('branch_id', branch_ids)
+            .eq('is_active', True)
+            .order('created_at', desc=True)
+            .execute()
+        )
+
+        sequences = {}
+        for sequence in (result.data or []):
+            branch_id = sequence.get('branch_id')
+            if branch_id not in sequences:
+                sequences[branch_id] = sequence
+        return sequences
 
     def code_exists(self, company_id, code, exclude_id=None):
         query = (
@@ -119,35 +148,47 @@ class BranchController:
     def __init__(self):
         self.model = BranchModel()
         self.supabase = get_supabase_client()
+        self.audit_service = AuditService()
+        self.permissions = CompanyPermissionService(self.supabase)
 
-    def _check_company_access(self, user_id, company_id):
-        result = (
-            self.supabase.table('company_users')
-            .select('id')
-            .eq('user_id', user_id)
-            .eq('company_id', company_id)
-            .execute()
-        )
-        return bool(result.data)
+    @staticmethod
+    def _extract_sequence_payload(data):
+        mapping = {
+            'sequence_start_number': 'start_number',
+            'sequence_end_number': 'end_number',
+            'sequence_current_number': 'current_number',
+            'sequence_expiry_date': 'expiry_date',
+        }
+        payload = {}
+        for source_key, target_key in mapping.items():
+            if source_key in data:
+                payload[target_key] = data.get(source_key)
+        return payload
 
-    def _check_admin_access(self, user_id, company_id):
-        result = (
-            self.supabase.table('company_users')
-            .select('company_role')
-            .eq('user_id', user_id)
-            .eq('company_id', company_id)
-            .execute()
-        )
-        if not result.data:
-            return False
-        return result.data[0]['company_role'] in ('owner', 'admin')
+    def _attach_sequences(self, branches):
+        branch_ids = [branch['id'] for branch in branches if branch.get('id')]
+        sequence_map = self.model.get_active_sequences(branch_ids)
+        enriched = []
+        for branch in branches:
+            decorated = dict(branch)
+            decorated['invoice_sequence'] = build_invoice_sequence_snapshot(sequence_map.get(branch.get('id')))
+            enriched.append(decorated)
+        return enriched
+
+    def _decorate_branch(self, branch):
+        if not branch:
+            return branch
+        return self._attach_sequences([branch])[0]
 
     def list_branches(self, user, company_id):
-        if not user.get('is_super_admin') and not self._check_company_access(user['id'], company_id):
-            raise PermissionError('You do not have access to this company')
+        self.permissions.ensure_company_access(user, company_id)
 
-        branches = self.model.get_by_company(company_id)
+        branches = self._attach_sequences(self.model.get_by_company(company_id))
         stats = self.model.get_stats(company_id)
+        stats['sequence_alerts'] = sum(
+            1 for branch in branches
+            if (branch.get('invoice_sequence') or {}).get('alert_level') in {'warning', 'critical', 'exhausted', 'expired'}
+        )
         return branches, stats
 
     def get_branch(self, user, branch_id):
@@ -155,27 +196,34 @@ class BranchController:
         if not branch:
             raise ValueError('Branch not found')
 
-        if not user.get('is_super_admin') and not self._check_company_access(user['id'], branch['company_id']):
-            raise PermissionError('You do not have access to this branch')
+        self.permissions.ensure_company_access(user, branch['company_id'])
 
-        return branch
+        return self._decorate_branch(branch)
 
-    def create_branch(self, user, data):
+    def create_branch(self, user, data, ip_address='', user_agent=''):
         required = ['company_id', 'name']
         for field in required:
             if field not in data:
                 raise ValueError(f'Required field: {field}')
 
         company_id = data['company_id']
+        sequence_payload = self._extract_sequence_payload(data)
 
-        if not user.get('is_super_admin') and not self._check_admin_access(user['id'], company_id):
-            raise PermissionError('Only owner or admin can create branches')
+        self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_branches',
+            'Your role cannot create branches in this company',
+        )
 
         if data.get('code') and self.model.code_exists(company_id, data['code']):
             raise ValueError('Branch code already exists in this company')
 
         if data.get('ncf_series') and self.model.ncf_series_exists(company_id, data['ncf_series']):
             raise ValueError('NCF series already exists in this company')
+
+        if data.get('email') and not validate_email_address(data['email']):
+            raise ValueError(EMAIL_VALIDATION_MESSAGE)
 
         branch_data = {
             'company_id': company_id,
@@ -190,17 +238,39 @@ class BranchController:
             'is_active': data.get('is_active', True),
         }
 
-        return self.model.create(branch_data)
+        branch = self.model.create(branch_data)
+        if not branch:
+            raise RuntimeError('Error creating branch')
 
-    def update_branch(self, user, branch_id, data):
+        ensure_branch_invoice_sequence(self.supabase, int(branch['id']), branch)
+        update_branch_invoice_sequence(self.supabase, int(branch['id']), branch, sequence_payload)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.SYSTEM_EVENT,
+            description=f'Branch {branch["name"]} created',
+            company_id=company_id,
+            module='branches',
+            record_id=branch['id'],
+            new_data=branch,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return self._decorate_branch(self.model.get_by_id(branch['id']))
+
+    def update_branch(self, user, branch_id, data, ip_address='', user_agent=''):
         branch = self.model.get_by_id(branch_id)
         if not branch:
             raise ValueError('Branch not found')
 
         company_id = branch['company_id']
+        sequence_payload = self._extract_sequence_payload(data)
 
-        if not user.get('is_super_admin') and not self._check_admin_access(user['id'], company_id):
-            raise PermissionError('No permission to edit branches')
+        self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_branches',
+            'Your role cannot edit branches in this company',
+        )
 
         if data.get('code') and self.model.code_exists(company_id, data['code'], exclude_id=branch_id):
             raise ValueError('Branch code already exists in this company')
@@ -208,9 +278,31 @@ class BranchController:
         if data.get('ncf_series') and self.model.ncf_series_exists(company_id, data['ncf_series'], exclude_id=branch_id):
             raise ValueError('NCF series already exists in this company')
 
-        return self.model.update(branch_id, data)
+        if data.get('email') and not validate_email_address(data['email']):
+            raise ValueError(EMAIL_VALIDATION_MESSAGE)
 
-    def delete_branch(self, user, branch_id):
+        updated_branch = self.model.update(branch_id, data)
+        if not updated_branch:
+            raise RuntimeError('Error updating branch')
+
+        synced_branch = self.model.get_by_id(branch_id)
+        sync_branch_invoice_sequence_prefix(self.supabase, int(branch_id), synced_branch)
+        update_branch_invoice_sequence(self.supabase, int(branch_id), synced_branch, sequence_payload)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.EDIT,
+            description=f'Branch {updated_branch["name"]} updated',
+            company_id=company_id,
+            module='branches',
+            record_id=branch_id,
+            previous_data=branch,
+            new_data=updated_branch,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return self._decorate_branch(self.model.get_by_id(branch_id))
+
+    def delete_branch(self, user, branch_id, ip_address='', user_agent=''):
         branch = self.model.get_by_id(branch_id)
         if not branch:
             raise ValueError('Branch not found')
@@ -220,10 +312,26 @@ class BranchController:
 
         company_id = branch['company_id']
 
-        if not user.get('is_super_admin') and not self._check_admin_access(user['id'], company_id):
-            raise PermissionError('No permission to delete branches')
+        self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_branches',
+            'Your role cannot delete branches in this company',
+        )
 
         self.model.deactivate(branch_id)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.SYSTEM_EVENT,
+            description=f'Branch {branch["name"]} deactivated',
+            company_id=company_id,
+            module='branches',
+            record_id=branch_id,
+            previous_data=branch,
+            new_data={'is_active': False},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
 
 
 @branches_bp.route('/branches', methods=['GET'])
@@ -269,7 +377,12 @@ def create_branch():
     try:
         controller = BranchController()
         data = request.get_json()
-        branch = controller.create_branch(request.user, data)
+        branch = controller.create_branch(
+            request.user,
+            data,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Branch created successfully', 'data': branch}), 201
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
@@ -290,7 +403,13 @@ def update_branch(branch_id):
     try:
         controller = BranchController()
         data = request.get_json()
-        branch = controller.update_branch(request.user, branch_id, data)
+        branch = controller.update_branch(
+            request.user,
+            branch_id,
+            data,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Branch updated successfully', 'data': branch}), 200
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
@@ -307,7 +426,12 @@ def update_branch(branch_id):
 def delete_branch(branch_id):
     try:
         controller = BranchController()
-        controller.delete_branch(request.user, branch_id)
+        controller.delete_branch(
+            request.user,
+            branch_id,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Branch deactivated successfully'}), 200
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403

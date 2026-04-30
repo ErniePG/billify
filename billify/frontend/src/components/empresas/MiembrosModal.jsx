@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { X, UserPlus, Trash2, Shield, Mail, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { getEmailValidationMessage } from '../../utils/validators'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
@@ -8,13 +9,12 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
   const [miembros, setMiembros] = useState([])
   const [isLoading, setIsLoading] = useState(false)
   const [emailInvitar, setEmailInvitar] = useState('')
+  const [inviteEmailError, setInviteEmailError] = useState('')
   const [rolInvitar, setRolInvitar] = useState('empleado')
 
-  useEffect(() => {
-    if (isOpen && empresa) cargarMiembros()
-  }, [isOpen, empresa])
+  const cargarMiembros = useCallback(async () => {
+    if (!empresa?.id) return
 
-  const cargarMiembros = async () => {
     setIsLoading(true)
     try {
       const token = localStorage.getItem('token')
@@ -28,11 +28,23 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
     } catch (error) {
       toast.error('Error al cargar miembros')
     } finally { setIsLoading(false) }
-  }
+  }, [empresa?.id])
+
+  useEffect(() => {
+    if (isOpen && empresa?.id) {
+      void cargarMiembros()
+    }
+  }, [cargarMiembros, empresa?.id, isOpen])
 
   const invitarMiembro = async (e) => {
     e.preventDefault()
     if (!emailInvitar) { toast.error('Ingresa un email'); return }
+    const emailError = getEmailValidationMessage(emailInvitar)
+    if (emailError) {
+      setInviteEmailError(emailError)
+      toast.error(emailError)
+      return
+    }
 
     try {
       const token = localStorage.getItem('token')
@@ -47,6 +59,7 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
       if (result.success) {
         toast.success('Usuario agregado exitosamente')
         setEmailInvitar('')
+        setInviteEmailError('')
         setRolInvitar('empleado')
         cargarMiembros()
       } else throw new Error(result.error)
@@ -72,7 +85,7 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
   }
 
   const eliminarMiembro = async (userId) => {
-    if (!confirm('¿Seguro de eliminar este miembro?')) return
+    if (!confirm('Seguro de eliminar este miembro?')) return
     try {
       const token = localStorage.getItem('token')
       // Nuevo endpoint: /companies/:id/members/:userId
@@ -124,9 +137,21 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
             Invitar Usuario
           </h3>
           <form onSubmit={invitarMiembro} className="flex gap-3">
-            <input type="email" placeholder="Email del usuario..."
-              value={emailInvitar} onChange={(e) => setEmailInvitar(e.target.value)}
-              className="flex-1 px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
+            <div className="flex-1">
+              <input type="text" placeholder="Email del usuario..."
+                value={emailInvitar}
+                onChange={(e) => {
+                  setEmailInvitar(e.target.value)
+                  if (inviteEmailError) setInviteEmailError('')
+                }}
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="email"
+                spellCheck={false}
+                className={`w-full px-4 py-3 border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 ${inviteEmailError ? 'border-red-500' : 'border-secondary-300'}`} />
+              {inviteEmailError ? <p className="mt-1 text-sm font-semibold text-red-600">{inviteEmailError}</p> : null}
+            </div>
             <select value={rolInvitar} onChange={(e) => setRolInvitar(e.target.value)}
               className="px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold">
               <option value="empleado">Empleado</option>
@@ -204,7 +229,7 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
 
         {/* Footer */}
         <div className="p-6 border-t-2 border-primary-500/20 bg-primary-50">
-          <p className="text-sm text-dark-light text-center">👥 {miembros.length} miembro(s)</p>
+          <p className="text-sm text-dark-light text-center">{miembros.length} miembro(s) en el equipo</p>
         </div>
       </div>
     </div>

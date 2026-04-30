@@ -1,22 +1,77 @@
-"""Official customers routes module."""
-
-import re
 import uuid
 
 from flask import Blueprint, jsonify, request
+from postgrest.exceptions import APIError
 
 from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
-from app.utils.constants import CompanyRoles
+from app.services.AuditService import AuditService
+from app.utils.company_permissions import CompanyPermissionService
+from app.utils.constants import AuditActions
+from app.utils.safe_logging import log_exception
+from app.utils.validators import (
+    EMAIL_VALIDATION_MESSAGE,
+    validate_cedula_rd,
+    validate_email as validate_email_address,
+    validate_rnc_rd,
+)
 
 customers_bp = Blueprint('customers', __name__)
+
+
+def _is_missing_customer_column(error, column_name):
+    message = str(error).lower()
+    return (
+        'customers' in message
+        and column_name.lower() in message
+        and ('column' in message or 'schema cache' in message or 'does not exist' in message)
+    )
 
 
 class CustomerModel:
     """CRUD access for the customers table."""
 
+    LEGACY_OPTIONAL_FIELDS = {
+        'trade_name',
+        'email',
+        'phone',
+        'celular',
+        'address',
+        'city',
+        'province',
+        'zip_code',
+        'country',
+        'has_tax',
+        'retention_rate',
+        'preferred_currency',
+        'credit_limit',
+        'credit_days',
+        'notes',
+        'avatar_url',
+    }
+
     def __init__(self):
         self.supabase = get_supabase_client()
+
+    @staticmethod
+    def _normalize_customer_record(customer):
+        if not customer:
+            return customer
+
+        customer.setdefault('preferred_currency', None)
+        return customer
+
+    @classmethod
+    def _drop_unsupported_customer_fields(cls, data, error):
+        fallback_data = dict(data)
+        removed_fields = []
+
+        for field in cls.LEGACY_OPTIONAL_FIELDS:
+            if field in fallback_data and _is_missing_customer_column(error, field):
+                fallback_data.pop(field, None)
+                removed_fields.append(field)
+
+        return fallback_data, removed_fields
 
     def get_by_company(self, company_id, search=None, customer_type=None):
         query = (
@@ -33,7 +88,7 @@ class CustomerModel:
             query = query.eq('customer_type', customer_type)
 
         result = query.order('name').execute()
-        return result.data or []
+        return [self._normalize_customer_record(customer) for customer in (result.data or [])]
 
     def get_by_id(self, customer_id):
         result = (
@@ -43,7 +98,7 @@ class CustomerModel:
             .single()
             .execute()
         )
-        return result.data
+        return self._normalize_customer_record(result.data)
 
     def id_number_exists(self, company_id, id_number, exclude_id=None):
         query = (
@@ -58,8 +113,17 @@ class CustomerModel:
         return bool(result.data)
 
     def create(self, data):
-        result = self.supabase.table('customers').insert(data).execute()
-        return result.data[0] if result.data else None
+        payload = dict(data)
+
+        while True:
+            try:
+                result = self.supabase.table('customers').insert(payload).execute()
+                customer = result.data[0] if result.data else None
+                return self._normalize_customer_record(customer)
+            except APIError as error:
+                payload, removed_fields = self._drop_unsupported_customer_fields(payload, error)
+                if not removed_fields:
+                    raise
 
     def update(self, customer_id, data):
         allowed = [
@@ -77,6 +141,8 @@ class CustomerModel:
             'zip_code',
             'country',
             'has_tax',
+            'retention_rate',
+            'preferred_currency',
             'credit_limit',
             'credit_days',
             'notes',
@@ -88,13 +154,24 @@ class CustomerModel:
         if not update_data:
             raise ValueError('No valid fields to update')
 
-        result = (
-            self.supabase.table('customers')
-            .update(update_data)
-            .eq('id', customer_id)
-            .execute()
-        )
-        return result.data[0] if result.data else None
+        payload = dict(update_data)
+
+        while True:
+            try:
+                result = (
+                    self.supabase.table('customers')
+                    .update(payload)
+                    .eq('id', customer_id)
+                    .execute()
+                )
+                customer = result.data[0] if result.data else None
+                return self._normalize_customer_record(customer)
+            except APIError as error:
+                payload, removed_fields = self._drop_unsupported_customer_fields(payload, error)
+                if not removed_fields:
+                    raise
+                if not payload:
+                    return self.get_by_id(customer_id)
 
     def deactivate(self, customer_id):
         result = (
@@ -127,34 +204,15 @@ class CustomerValidationService:
 
     @staticmethod
     def validate_cedula(cedula):
-        if not cedula:
-            return False
-        clean = cedula.replace('-', '').replace(' ', '')
-        if len(clean) != 11 or not clean.isdigit():
-            return False
-        try:
-            province = int(clean[:3])
-            if province < 1 or province > 32:
-                return False
-        except ValueError:
-            return False
-        return True
+        return validate_cedula_rd(cedula)
 
     @staticmethod
     def validate_rnc(rnc):
-        if not rnc:
-            return False
-        clean = rnc.replace('-', '').replace(' ', '')
-        if len(clean) not in [9, 11] or not clean.isdigit():
-            return False
-        return True
+        return validate_rnc_rd(rnc)
 
     @staticmethod
     def validate_email(email):
-        if not email:
-            return True
-        pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-        return bool(re.match(pattern, email))
+        return validate_email_address(email)
 
     def validate_id(self, id_type, id_number):
         if id_type == 'cedula':
@@ -172,36 +230,24 @@ class CustomerController:
     def __init__(self):
         self.model = CustomerModel()
         self.validator = CustomerValidationService()
-
-    def _check_access(self, user_id, company_id):
-        result = (
-            self.model.supabase.table('company_users')
-            .select('id, company_role, is_owner')
-            .eq('user_id', user_id)
-            .eq('company_id', company_id)
-            .execute()
-        )
-        return result.data[0] if result.data else None
+        self.audit_service = AuditService()
+        self.permissions = CompanyPermissionService(self.model.supabase)
 
     def _ensure_customer_view_access(self, user, company_id):
-        if user.get('is_super_admin'):
-            return None
-
-        membership = self._check_access(user['id'], company_id)
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.CUSTOMER_VIEW_ROLES:
-            raise PermissionError('You do not have access to this company')
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'view_customers',
+            'You do not have access to customers in this company',
+        )
 
     def _ensure_customer_write_access(self, user, company_id):
-        if user.get('is_super_admin'):
-            return None
-
-        membership = self._check_access(user['id'], company_id)
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.CUSTOMER_WRITE_ROLES:
-            raise PermissionError('Your role cannot manage customers in this company')
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_customers',
+            'Your role cannot manage customers in this company',
+        )
 
     def list_customers(self, user, company_id, search=None, customer_type=None):
         self._ensure_customer_view_access(user, company_id)
@@ -216,7 +262,7 @@ class CustomerController:
         self._ensure_customer_view_access(user, customer['company_id'])
         return customer
 
-    def create_customer(self, user, data):
+    def create_customer(self, user, data, ip_address='', user_agent=''):
         required = ['company_id', 'id_number', 'name']
         for field in required:
             if field not in data:
@@ -233,7 +279,7 @@ class CustomerController:
             raise ValueError(error)
 
         if data.get('email') and not self.validator.validate_email(data['email']):
-            raise ValueError('Invalid email format')
+            raise ValueError(EMAIL_VALIDATION_MESSAGE)
 
         if self.model.id_number_exists(company_id, id_number):
             raise ValueError('A customer with this ID number already exists')
@@ -254,22 +300,39 @@ class CustomerController:
             'zip_code': data.get('zip_code'),
             'country': data.get('country', 'Republica Dominicana'),
             'has_tax': data.get('has_tax', True),
+            'retention_rate': data.get('retention_rate', 0.00),
+            'preferred_currency': data.get('preferred_currency') or None,
             'credit_limit': data.get('credit_limit', 0.00),
             'credit_days': data.get('credit_days', 0),
             'notes': data.get('notes'),
+            'avatar_url': data.get('avatar_url'),
             'created_by': user['id'],
         }
-        return self.model.create(customer_data)
+        customer = self.model.create(customer_data)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.CREATE,
+            description=f'Customer {customer["name"]} created',
+            company_id=company_id,
+            module='customers',
+            record_id=customer['id'],
+            new_data=customer,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return customer
 
-    def update_customer(self, user, customer_id, data):
+    def update_customer(self, user, customer_id, data, ip_address='', user_agent=''):
         customer = self.model.get_by_id(customer_id)
         if not customer:
             raise ValueError('Customer not found')
 
         self._ensure_customer_write_access(user, customer['company_id'])
+        if 'preferred_currency' in data and not data.get('preferred_currency'):
+            data = {**data, 'preferred_currency': None}
 
         if data.get('email') and not self.validator.validate_email(data['email']):
-            raise ValueError('Invalid email format')
+            raise ValueError(EMAIL_VALIDATION_MESSAGE)
 
         if data.get('id_number') and data['id_number'] != customer['id_number']:
             id_type = data.get('id_type', customer['id_type'])
@@ -279,14 +342,39 @@ class CustomerController:
             if self.model.id_number_exists(customer['company_id'], data['id_number'], exclude_id=customer_id):
                 raise ValueError('A customer with this ID number already exists')
 
-        return self.model.update(customer_id, data)
+        updated_customer = self.model.update(customer_id, data)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.EDIT,
+            description=f'Customer {updated_customer["name"]} updated',
+            company_id=customer['company_id'],
+            module='customers',
+            record_id=customer_id,
+            previous_data=customer,
+            new_data=updated_customer,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        return updated_customer
 
-    def delete_customer(self, user, customer_id):
+    def delete_customer(self, user, customer_id, ip_address='', user_agent=''):
         customer = self.model.get_by_id(customer_id)
         if not customer:
             raise ValueError('Customer not found')
         self._ensure_customer_write_access(user, customer['company_id'])
         self.model.deactivate(customer_id)
+        self.audit_service.log_event(
+            user_id=user['id'],
+            action=AuditActions.SYSTEM_EVENT,
+            description=f'Customer {customer["name"]} deactivated',
+            company_id=customer['company_id'],
+            module='customers',
+            record_id=customer_id,
+            previous_data=customer,
+            new_data={'is_active': False},
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
 
 
 @customers_bp.route('/customers', methods=['GET'])
@@ -306,10 +394,7 @@ def list_customers():
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
     except Exception as error:
-        print(f'Error list_customers: {error}')
-        import traceback
-
-        traceback.print_exc()
+        log_exception('Error list_customers', error, include_traceback=True)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -319,7 +404,12 @@ def create_customer():
     try:
         controller = CustomerController()
         data = request.get_json()
-        customer = controller.create_customer(request.user, data)
+        customer = controller.create_customer(
+            request.user,
+            data,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Customer created successfully', 'data': customer}), 201
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
@@ -327,10 +417,7 @@ def create_customer():
         status = 409 if 'already exists' in str(error) else 400
         return jsonify({'success': False, 'error': str(error)}), status
     except Exception as error:
-        print(f'Error create_customer: {error}')
-        import traceback
-
-        traceback.print_exc()
+        log_exception('Error create_customer', error, include_traceback=True)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -348,7 +435,7 @@ def stats_customers():
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
     except Exception as error:
-        print(f'Error stats_customers: {error}')
+        log_exception('Error stats_customers', error)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -369,23 +456,26 @@ def upload_customer_avatar():
         if ext not in allowed:
             return jsonify({'success': False, 'error': f'Extension not allowed. Use: {", ".join(allowed)}'}), 400
 
+        file_bytes = file.read()
+        max_size = 2 * 1024 * 1024
+        if not file_bytes:
+            return jsonify({'success': False, 'error': 'Empty file'}), 400
+        if len(file_bytes) > max_size:
+            return jsonify({'success': False, 'error': 'The image must not exceed 2MB'}), 400
+
         filename = f'{uuid.uuid4().hex}.{ext}'
 
         model = CustomerModel()
         model.supabase.storage.from_('avatares-clientes').upload(
             filename,
-            file.read(),
+            file_bytes,
             {'content-type': file.content_type, 'upsert': 'true'},
         )
         public_url = model.supabase.storage.from_('avatares-clientes').get_public_url(filename)
 
-        print(f'Avatar uploaded: {filename}')
         return jsonify({'success': True, 'data': {'url': public_url}}), 200
     except Exception as error:
-        print(f'Error upload_customer_avatar: {error}')
-        import traceback
-
-        traceback.print_exc()
+        log_exception('Error upload_customer_avatar', error, include_traceback=True)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -401,7 +491,7 @@ def get_customer(customer_id):
     except ValueError as error:
         return jsonify({'success': False, 'error': str(error)}), 404
     except Exception as error:
-        print(f'Error get_customer: {error}')
+        log_exception('Error get_customer', error)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -411,7 +501,13 @@ def update_customer(customer_id):
     try:
         controller = CustomerController()
         data = request.get_json()
-        customer = controller.update_customer(request.user, customer_id, data)
+        customer = controller.update_customer(
+            request.user,
+            customer_id,
+            data,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Customer updated successfully', 'data': customer}), 200
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
@@ -419,7 +515,7 @@ def update_customer(customer_id):
         status = 409 if 'already exists' in str(error) else 400
         return jsonify({'success': False, 'error': str(error)}), status
     except Exception as error:
-        print(f'Error update_customer: {error}')
+        log_exception('Error update_customer', error)
         return jsonify({'success': False, 'error': str(error)}), 500
 
 
@@ -428,12 +524,17 @@ def update_customer(customer_id):
 def delete_customer(customer_id):
     try:
         controller = CustomerController()
-        controller.delete_customer(request.user, customer_id)
+        controller.delete_customer(
+            request.user,
+            customer_id,
+            ip_address=request.remote_addr or '',
+            user_agent=request.headers.get('User-Agent', ''),
+        )
         return jsonify({'success': True, 'message': 'Customer deactivated successfully'}), 200
     except PermissionError as error:
         return jsonify({'success': False, 'error': str(error)}), 403
     except ValueError as error:
         return jsonify({'success': False, 'error': str(error)}), 404
     except Exception as error:
-        print(f'Error delete_customer: {error}')
+        log_exception('Error delete_customer', error)
         return jsonify({'success': False, 'error': str(error)}), 500

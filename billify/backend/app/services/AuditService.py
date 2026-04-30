@@ -1,4 +1,4 @@
-"""
+﻿"""
 Servicio de Auditoría (Audit Service)
 Registra todas las acciones importantes del sistema.
 Implementa RF-19 del proyecto Billify.
@@ -7,6 +7,7 @@ Trabaja con la tabla invoice_audit (antes auditoria_facturas).
 
 from datetime import datetime
 from app.core.supabase import get_supabase_client
+from app.utils.safe_logging import safe_print
 
 
 class AuditService:
@@ -18,7 +19,7 @@ class AuditService:
     def __init__(self):
         self.supabase = get_supabase_client()
 
-    def log(self, invoice_id, user_id, action, description,
+    def log(self, invoice_id=None, user_id=None, action='', description='',
             previous_data=None, new_data=None, ip_address='', user_agent=''):
         """
         Registra una acción en invoice_audit (antes auditoria_facturas).
@@ -48,7 +49,29 @@ class AuditService:
             }).execute()
         except Exception as e:
             # El error de auditoría nunca debe interrumpir la operación principal
-            print(f"⚠️  Audit log error (non-critical): {e}")
+            safe_print('WARNING Audit log error (non-critical):', e)
+
+    def log_event(self, user_id, action, description, company_id=None, module='', record_id=None,
+                 previous_data=None, new_data=None, ip_address='', user_agent=''):
+        """Registra un evento transversal del sistema reutilizando invoice_audit."""
+        event_data = {
+            **(new_data or {}),
+            '_audit_meta': {
+                'company_id': company_id,
+                'module': module,
+                'record_id': record_id,
+            },
+        }
+        self.log(
+            invoice_id=None,
+            user_id=user_id,
+            action=action,
+            description=description,
+            previous_data=previous_data,
+            new_data=event_data,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
 
     def log_create(self, invoice_id, user_id, invoice_number, ip=''):
         """Registra la creación de una factura."""
@@ -106,3 +129,4 @@ class AuditService:
             .execute()
 
         return result.data or []
+

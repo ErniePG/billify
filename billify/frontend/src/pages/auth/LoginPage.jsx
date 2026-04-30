@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { useNavigate, Link, useLocation } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import toast from 'react-hot-toast'
 import { Mail, Lock, LogIn, Eye, EyeOff } from 'lucide-react'
+import GoogleAuthButton from '../../components/auth/GoogleAuthButton'
 import { useAuthStore } from '../../store/authStore'
 
 const loginSchema = z.object({
@@ -15,9 +16,14 @@ const loginSchema = z.object({
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { signIn } = useAuthStore()
+  const [searchParams] = useSearchParams()
+  const { signIn, signInWithGoogle, user, loading } = useAuthStore()
   const [isLoading, setIsLoading] = useState(false)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const oauthErrorHandledRef = useRef(false)
+
+  const nextPath = searchParams.get('next') || location.state?.from?.pathname || '/app'
 
   const {
     register,
@@ -27,12 +33,32 @@ export default function LoginPage() {
     resolver: zodResolver(loginSchema),
   })
 
+  useEffect(() => {
+    if (!loading && user) {
+      navigate(nextPath, { replace: true })
+    }
+  }, [loading, navigate, nextPath, user])
+
+  useEffect(() => {
+    const oauthError = searchParams.get('error_description') || searchParams.get('error')
+
+    if (!oauthError || oauthErrorHandledRef.current) {
+      return
+    }
+
+    oauthErrorHandledRef.current = true
+    toast.error(oauthError.replace(/\+/g, ' '))
+
+    const safeNext = searchParams.get('next')
+    navigate(safeNext ? `/login?next=${encodeURIComponent(safeNext)}` : '/login', { replace: true })
+  }, [navigate, searchParams])
+
   const onSubmit = async (data) => {
     setIsLoading(true)
     try {
       await signIn(data.email, data.password)
       toast.success('¡Bienvenido a Billify!')
-      navigate(location.state?.from?.pathname || '/app', { replace: true })
+      navigate(nextPath, { replace: true })
     } catch (error) {
       console.error('Login error:', error)
       toast.error(error.message || 'Error al iniciar sesión')
@@ -40,6 +66,21 @@ export default function LoginPage() {
       setIsLoading(false)
     }
   }
+
+  const handleGoogleSignIn = async () => {
+    setIsGoogleLoading(true)
+
+    try {
+      const redirectTo = `${window.location.origin}/login?next=${encodeURIComponent(nextPath)}`
+      await signInWithGoogle({ redirectTo })
+    } catch (error) {
+      console.error('Google login error:', error)
+      toast.error(error.message || 'No se pudo iniciar sesión con Google')
+      setIsGoogleLoading(false)
+    }
+  }
+
+  const isSubmitting = isLoading || isGoogleLoading
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-white">
@@ -78,11 +119,28 @@ export default function LoginPage() {
           {/* Card */}
           <div className="bg-white rounded-3xl shadow-[0_8px_60px_-12px_rgba(0,0,0,0.12)] p-8 sm:p-10 border border-[#D6D6D6]/30">
             <h2 className="text-xl font-bold text-[#202020] mb-1 text-center">Iniciar Sesión</h2>
-            <p className="text-[#333533]/40 text-sm mb-8 text-center">
-              Ingresa tus credenciales para continuar
+            <p className="text-[#333533]/40 text-sm mb-6 text-center">
+              Ingresa con tu correo o continúa con Google
             </p>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <div className="space-y-4">
+              <GoogleAuthButton
+                onClick={handleGoogleSignIn}
+                disabled={isSubmitting}
+                isLoading={isGoogleLoading}
+                label="Continuar con Google"
+              />
+
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-[#D6D6D6]/70" />
+                <span className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#333533]/35">
+                  o sigue con correo
+                </span>
+                <div className="h-px flex-1 bg-[#D6D6D6]/70" />
+              </div>
+            </div>
+
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 mt-6">
 
               {/* Email */}
               <div>
@@ -91,13 +149,18 @@ export default function LoginPage() {
                   Correo Electrónico
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   {...register('email')}
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="email"
+                  spellCheck={false}
                   className={`w-full px-4 py-3.5 bg-[#FAFAFA] border-2 rounded-xl text-[#202020] placeholder-[#333533]/25 focus:outline-none focus:ring-2 focus:ring-[#FFD100]/50 focus:border-[#FFD100] focus:bg-white transition-all duration-200 text-[16px] ${
                     errors.email ? 'border-red-400 bg-red-50/50' : 'border-[#E8E8E8]'
                   }`}
                   placeholder="usuario@empresa.com"
-                  disabled={isLoading}
+                  disabled={isSubmitting}
                 />
                 {errors.email && (
                   <p className="mt-1.5 text-xs text-red-500 font-medium">
@@ -120,12 +183,13 @@ export default function LoginPage() {
                       errors.password ? 'border-red-400 bg-red-50/50' : 'border-[#E8E8E8]'
                     }`}
                     placeholder="••••••••"
-                    disabled={isLoading}
+                    disabled={isSubmitting}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-[#333533]/30 hover:text-[#FFD100] transition-colors duration-200"
+                    disabled={isSubmitting}
                   >
                     {showPassword ? (
                       <EyeOff className="h-5 w-5" />
@@ -154,7 +218,7 @@ export default function LoginPage() {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isSubmitting}
                 className="w-full bg-gradient-to-r from-[#FFD100] to-[#FFEE32] hover:from-[#FFEE32] hover:to-[#FFD100] text-[#202020] font-bold py-4 px-6 rounded-xl flex items-center justify-center gap-2.5 transition-all duration-300 shadow-lg shadow-[#FFD100]/25 hover:shadow-xl hover:shadow-[#FFD100]/40 disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none group active:scale-[0.98]"
               >
                 {isLoading ? (
@@ -170,6 +234,10 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
+
+            <p className="mt-4 text-center text-xs text-[#333533]/45">
+              Si tu correo ya está asociado a Google en Supabase, podrás entrar en un clic.
+            </p>
 
             {/* Register Link */}
             <div className="mt-8 text-center">
@@ -209,22 +277,16 @@ export default function LoginPage() {
           {/* Dashboard SVG Illustration */}
           <div className="mx-auto mb-10 w-full max-w-[420px]">
             <svg viewBox="0 0 420 280" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-auto drop-shadow-2xl">
-              {/* Window frame */}
               <rect x="0" y="0" width="420" height="280" rx="16" fill="#2a2a2a" stroke="#FFD100" strokeWidth="0.5" strokeOpacity="0.2" />
-              {/* Title bar */}
               <rect x="0" y="0" width="420" height="36" rx="16" fill="#333533" />
               <rect x="0" y="16" width="420" height="20" fill="#333533" />
-              {/* Traffic lights */}
               <circle cx="20" cy="18" r="5" fill="#ff5f57" />
               <circle cx="36" cy="18" r="5" fill="#febc2e" />
               <circle cx="52" cy="18" r="5" fill="#28c840" />
-              {/* Title bar text */}
               <text x="210" y="22" textAnchor="middle" fill="#D6D6D6" fontSize="10" fontFamily="system-ui" opacity="0.5">Billify — Dashboard</text>
 
-              {/* Sidebar */}
               <rect x="0" y="36" width="72" height="244" fill="#262626" />
               <rect x="0" y="264" width="72" height="16" rx="0" fill="#262626" />
-              {/* Sidebar items */}
               <rect x="16" y="52" width="40" height="6" rx="3" fill="#FFD100" opacity="0.8" />
               <rect x="16" y="68" width="32" height="4" rx="2" fill="#D6D6D6" opacity="0.15" />
               <rect x="16" y="82" width="36" height="4" rx="2" fill="#D6D6D6" opacity="0.15" />
@@ -234,28 +296,23 @@ export default function LoginPage() {
               <rect x="16" y="142" width="32" height="4" rx="2" fill="#D6D6D6" opacity="0.1" />
               <rect x="16" y="156" width="28" height="4" rx="2" fill="#D6D6D6" opacity="0.1" />
 
-              {/* KPI Card 1 — Revenue */}
               <rect x="86" y="48" width="100" height="56" rx="8" fill="#333533" />
               <text x="98" y="66" fill="#D6D6D6" fontSize="7" fontFamily="system-ui" opacity="0.5">Ingresos</text>
               <text x="98" y="82" fill="#FFEE32" fontSize="14" fontWeight="bold" fontFamily="system-ui">$1.2M</text>
               <text x="98" y="95" fill="#28c840" fontSize="7" fontFamily="system-ui">↑ 23.5%</text>
 
-              {/* KPI Card 2 — Invoices */}
               <rect x="196" y="48" width="100" height="56" rx="8" fill="#333533" />
               <text x="208" y="66" fill="#D6D6D6" fontSize="7" fontFamily="system-ui" opacity="0.5">Facturas</text>
               <text x="208" y="82" fill="white" fontSize="14" fontWeight="bold" fontFamily="system-ui">2,847</text>
               <text x="208" y="95" fill="#28c840" fontSize="7" fontFamily="system-ui">↑ 12.3%</text>
 
-              {/* KPI Card 3 — Clients */}
               <rect x="306" y="48" width="100" height="56" rx="8" fill="#333533" />
               <text x="318" y="66" fill="#D6D6D6" fontSize="7" fontFamily="system-ui" opacity="0.5">Clientes</text>
               <text x="318" y="82" fill="white" fontSize="14" fontWeight="bold" fontFamily="system-ui">542</text>
               <text x="318" y="95" fill="#FFD100" fontSize="7" fontFamily="system-ui">+18 este mes</text>
 
-              {/* Bar Chart Section */}
               <rect x="86" y="116" width="210" height="114" rx="8" fill="#333533" />
               <text x="98" y="134" fill="#D6D6D6" fontSize="7" fontFamily="system-ui" opacity="0.5">Ventas Mensuales</text>
-              {/* Chart bars */}
               <rect x="108" y="178" width="16" height="40" rx="3" fill="#FFD100" opacity="0.4" />
               <rect x="132" y="162" width="16" height="56" rx="3" fill="#FFD100" opacity="0.5" />
               <rect x="156" y="170" width="16" height="48" rx="3" fill="#FFD100" opacity="0.45" />
@@ -263,19 +320,14 @@ export default function LoginPage() {
               <rect x="204" y="158" width="16" height="60" rx="3" fill="#FFD100" opacity="0.55" />
               <rect x="228" y="142" width="16" height="76" rx="3" fill="#FFEE32" opacity="0.9" />
               <rect x="252" y="148" width="16" height="70" rx="3" fill="#FFD100" opacity="0.65" />
-              {/* Chart baseline */}
               <line x1="100" y1="218" x2="278" y2="218" stroke="#D6D6D6" strokeWidth="0.5" strokeOpacity="0.15" />
 
-              {/* Line/Area Chart Section */}
               <rect x="306" y="116" width="100" height="114" rx="8" fill="#333533" />
               <text x="318" y="134" fill="#D6D6D6" fontSize="7" fontFamily="system-ui" opacity="0.5">Tendencia</text>
-              {/* Mini area chart */}
               <path d="M318 200 L330 188 L342 192 L354 176 L366 180 L378 164 L390 168" stroke="#FFD100" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
               <path d="M318 200 L330 188 L342 192 L354 176 L366 180 L378 164 L390 168 L390 218 L318 218 Z" fill="#FFD100" fillOpacity="0.08" />
-              {/* Dot on latest */}
               <circle cx="390" cy="168" r="3" fill="#FFEE32" />
 
-              {/* Recent activity rows */}
               <rect x="86" y="242" width="320" height="28" rx="6" fill="#333533" />
               <rect x="96" y="250" width="8" height="8" rx="2" fill="#FFD100" opacity="0.6" />
               <rect x="112" y="251" width="60" height="4" rx="2" fill="#D6D6D6" opacity="0.2" />
@@ -285,7 +337,6 @@ export default function LoginPage() {
             </svg>
           </div>
 
-          {/* Divider */}
           <div className="flex items-center justify-center gap-3 mb-6">
             <div className="w-16 h-px bg-gradient-to-r from-transparent to-[#FFD100]/40" />
             <div className="w-1.5 h-1.5 bg-[#FFD100] rounded-full shadow-sm shadow-[#FFD100]/50" />
@@ -299,7 +350,6 @@ export default function LoginPage() {
             Dashboard en tiempo real, analíticas, reportes y gestión de comprobantes fiscales en un solo lugar.
           </p>
 
-          {/* Feature badges */}
           <div className="flex flex-wrap justify-center gap-3 mt-8">
             <span className="px-5 py-2 bg-[#FFD100]/[0.07] text-[#FFD100] text-xs font-bold rounded-full border border-[#FFD100]/15 tracking-wide">
               e-NCF
@@ -316,7 +366,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Corner accents */}
         <div className="absolute top-0 right-0 w-40 h-40 pointer-events-none">
           <div className="absolute top-6 right-6 w-20 h-px bg-gradient-to-l from-[#FFD100]/30 to-transparent" />
           <div className="absolute top-6 right-6 w-px h-20 bg-gradient-to-b from-[#FFD100]/30 to-transparent" />

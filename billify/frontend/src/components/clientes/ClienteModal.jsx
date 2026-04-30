@@ -3,6 +3,10 @@ import { Camera, Save, User, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { clientesApi } from '../../hooks/useApi'
+import { useCompanySettings } from '../../hooks/useCompanySettings'
+import { COMPANY_CURRENCY_OPTIONS } from '../../utils/companySettings'
+import { extractImageFileFromInput } from '../../utils/fileUploads'
+import { getEmailValidationMessage } from '../../utils/validators'
 
 const formatCedula = (value) => {
   const numbers = value.replace(/\D/g, '').slice(0, 11)
@@ -24,6 +28,14 @@ const formatTelefono = (value) => {
   if (numbers.length <= 3) return numbers
   if (numbers.length <= 6) return `${numbers.slice(0, 3)}-${numbers.slice(3)}`
   return `${numbers.slice(0, 3)}-${numbers.slice(3, 6)}-${numbers.slice(6)}`
+}
+
+const normalizeIdNumber = (value, tipo) => {
+  const normalized = String(value ?? '').trim()
+  if (tipo === 'cedula' || tipo === 'rnc') {
+    return normalized.replace(/\D/g, '')
+  }
+  return normalized
 }
 
 const getIdMaxLength = (tipo) => {
@@ -64,6 +76,8 @@ const emptyForm = {
   province: '',
   zip_code: '',
   has_tax: true,
+  retention_rate: 0,
+  preferred_currency: '',
   credit_limit: 0,
   credit_days: 0,
   notes: '',
@@ -71,9 +85,15 @@ const emptyForm = {
 }
 
 export default function ClienteModal({ cliente, companyId, onClose, onSuccess }) {
+  const { companySettings } = useCompanySettings(companyId, { enabled: Boolean(companyId) })
   const [loading, setLoading] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [formData, setFormData] = useState(emptyForm)
+  const [formErrors, setFormErrors] = useState({})
+  const blockInteraction = loading || uploadingAvatar
+  const availableCurrencies = COMPANY_CURRENCY_OPTIONS.filter((option) =>
+    (companySettings.supported_currencies || [companySettings.currency]).includes(option.value)
+  )
 
   useEffect(() => {
     if (cliente) {
@@ -91,6 +111,8 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
         province: cliente.province || '',
         zip_code: cliente.zip_code || '',
         has_tax: cliente.has_tax !== false,
+        retention_rate: cliente.retention_rate || 0,
+        preferred_currency: cliente.preferred_currency || '',
         credit_limit: cliente.credit_limit || 0,
         credit_days: cliente.credit_days || 0,
         notes: cliente.notes || '',
@@ -99,6 +121,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
     } else {
       setFormData(emptyForm)
     }
+    setFormErrors({})
   }, [cliente])
 
   const handleChange = (e) => {
@@ -113,6 +136,9 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
     }
 
     setFormData((prev) => ({ ...prev, [name]: newValue }))
+    if (name === 'email' && formErrors.email) {
+      setFormErrors((prev) => ({ ...prev, email: '' }))
+    }
   }
 
   const handleIdTypeChange = (e) => {
@@ -124,17 +150,17 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
   }
 
   const handleAvatarChange = async (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const { file, error } = extractImageFileFromInput(e, {
+      maxSizeMb: 2,
+      tooLargeMessage: 'La imagen no debe superar 2MB',
+    })
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Solo se permiten imagenes')
+    if (error) {
+      toast.error(error)
       return
     }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error('La imagen no debe superar 2MB')
-      return
-    }
+
+    if (!file) return
 
     setUploadingAvatar(true)
     try {
@@ -154,7 +180,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
       }
     } catch (error) {
       console.error('Error:', error)
-      toast.error(error.message)
+      toast.error(error.message || 'Error al subir imagen')
     } finally {
       setUploadingAvatar(false)
     }
@@ -162,14 +188,24 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    const emailError = getEmailValidationMessage(formData.email)
+
+    if (emailError) {
+      setFormErrors({ email: emailError })
+      toast.error(emailError)
+      return
+    }
+
+    setFormErrors({})
     setLoading(true)
 
     try {
       const payload = {
         ...formData,
-        id_number: formData.id_number.replace(/\D/g, ''),
+        id_number: normalizeIdNumber(formData.id_number, formData.id_type),
         company_id: companyId,
       }
+      if (!payload.preferred_currency) delete payload.preferred_currency
 
       const result = cliente?.id
         ? await clientesApi.update(cliente.id, payload)
@@ -181,7 +217,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
       onSuccess()
     } catch (error) {
       console.error('Error:', error)
-      toast.error(error.message)
+      toast.error(error.message || 'Error al guardar')
     } finally {
       setLoading(false)
     }
@@ -195,7 +231,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
             <h2 className="text-2xl font-bold">
               {cliente ? 'Editar Cliente' : 'Nuevo Cliente'}
             </h2>
-            <button onClick={onClose} className="p-2 hover:bg-black/10 rounded-lg transition">
+            <button onClick={onClose} disabled={blockInteraction} className="p-2 hover:bg-black/10 rounded-lg transition disabled:cursor-not-allowed disabled:opacity-50">
               <X className="h-6 w-6" />
             </button>
           </div>
@@ -212,14 +248,14 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                     <User className="h-12 w-12 text-dark-light" />
                   )}
                 </div>
-                <label className={`absolute bottom-0 right-0 bg-primary-500 p-2 rounded-full cursor-pointer hover:bg-primary-600 transition ${uploadingAvatar ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <label className={`absolute bottom-0 right-0 rounded-full bg-primary-500 p-2 transition ${blockInteraction ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-primary-600'}`}>
                   <Camera className="h-4 w-4 text-dark-DEFAULT" />
                   <input
                     type="file"
                     accept="image/*"
                     onChange={handleAvatarChange}
                     className="hidden"
-                    disabled={uploadingAvatar}
+                    disabled={blockInteraction}
                   />
                 </label>
                 {uploadingAvatar && (
@@ -319,13 +355,19 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
               <div>
                 <label className="block text-sm font-semibold text-dark-light mb-2">Email</label>
                 <input
-                  type="email"
+                  type="text"
                   name="email"
                   value={formData.email}
                   onChange={handleChange}
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="email"
+                  spellCheck={false}
                   placeholder="ejemplo@correo.com"
-                  className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500"
+                  className={`w-full px-4 py-2 border-2 rounded-lg focus:outline-none focus:border-primary-500 ${formErrors.email ? 'border-red-500' : 'border-secondary-300'}`}
                 />
+                {formErrors.email && <p className="mt-1 text-sm font-semibold text-red-600">{formErrors.email}</p>}
               </div>
               <div>
                 <label className="block text-sm font-semibold text-dark-light mb-2">Telefono</label>
@@ -382,10 +424,45 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                   name="has_tax"
                   checked={formData.has_tax}
                   onChange={handleChange}
+                  disabled={!companySettings.allow_tax_exempt_customers}
                   className="w-5 h-5 text-primary-500 border-2 border-secondary-300 rounded focus:ring-primary-500"
                 />
-                <span className="text-sm font-semibold text-dark-light">Aplica ITBIS (18%)</span>
+                <span className="text-sm font-semibold text-dark-light">
+                  {companySettings.allow_tax_exempt_customers ? 'Aplica ITBIS a este cliente' : 'ITBIS obligatorio para esta empresa'}
+                </span>
               </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-dark-light mb-2">Retencion por defecto (%)</label>
+                <input
+                  type="number"
+                  name="retention_rate"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={formData.retention_rate}
+                  onChange={handleChange}
+                  className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-dark-light mb-2">Moneda preferida</label>
+                <select
+                  name="preferred_currency"
+                  value={formData.preferred_currency}
+                  onChange={handleChange}
+                  className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500"
+                >
+                  <option value="">Usar moneda base de la empresa</option>
+                  {availableCurrencies.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div>
@@ -405,17 +482,18 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
             <button
               type="button"
               onClick={onClose}
-              className="px-6 py-2 border-2 border-secondary-300 text-dark-light rounded-lg font-semibold hover:bg-secondary-100 transition"
+              disabled={blockInteraction}
+              className="px-6 py-2 border-2 border-secondary-300 text-dark-light rounded-lg font-semibold hover:bg-secondary-100 transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={blockInteraction}
               className="flex items-center space-x-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT px-6 py-2 rounded-lg font-semibold transition disabled:opacity-50"
             >
               <Save className="h-5 w-5" />
-              <span>{loading ? 'Guardando...' : cliente ? 'Actualizar' : 'Guardar'}</span>
+              <span>{blockInteraction ? (uploadingAvatar ? 'Subiendo...' : 'Guardando...') : cliente ? 'Actualizar' : 'Guardar'}</span>
             </button>
           </div>
         </form>

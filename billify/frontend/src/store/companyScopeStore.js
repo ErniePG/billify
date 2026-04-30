@@ -104,7 +104,14 @@ export const useCompanyScopeStore = create((set, get) => ({
     }
 
     const currentState = get()
-    if (!force && currentState.initialized && currentState.userId === user.id) {
+    const hasMembershipHints = Boolean(Number(user?.company_id || 0) || user?.companies?.length)
+
+    if (
+      !force &&
+      currentState.initialized &&
+      currentState.userId === user.id &&
+      (currentState.companies.length > 0 || !hasMembershipHints)
+    ) {
       return currentState.companies
     }
 

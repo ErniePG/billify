@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   Loader2,
+  Mail,
   Plus,
   RefreshCw,
   Search,
@@ -31,6 +32,7 @@ import {
   invalidateInvoiceWorkspace,
   useInvoicesWorkspaceQuery,
 } from '../../hooks/useWorkspaceQueries'
+import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
 import { formatCurrency, formatDate, formatInvoiceStatus, getStatusBadgeClass } from '../../utils/formatters'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
@@ -62,19 +64,24 @@ export default function FacturasPage() {
   const [facturaSeleccionada, setFacturaSeleccionada] = useState(null)
   const [modoModal, setModoModal] = useState('crear')
   const [downloadingId, setDownloadingId] = useState(null)
+  const [emailingId, setEmailingId] = useState(null)
   const { companySettings } = useCompanySettings(empresaSeleccionada)
   const currency = companySettings.currency
   const deferredSearchTerm = useDeferredValue(searchTerm)
+  const normalizedSearchTerm = deferredSearchTerm.trim()
+  const serverSearchTerm = normalizedSearchTerm.length >= 3 ? normalizedSearchTerm : undefined
   const canCreateInvoice = can('create_invoice')
   const canVoidInvoice = can('void_invoice')
+  const canSendInvoiceEmail = can('view_invoices')
   const workspaceFilters = useMemo(
     () => ({
       status: filterEstado !== 'all' ? filterEstado : undefined,
       branch_id: filterSucursal !== 'all' ? filterSucursal : undefined,
       date_from: dateFrom || undefined,
       date_to: dateTo || undefined,
+      search: serverSearchTerm,
     }),
-    [dateFrom, dateTo, filterEstado, filterSucursal]
+    [dateFrom, dateTo, filterEstado, filterSucursal, serverSearchTerm]
   )
   const {
     data: invoiceWorkspace,
@@ -163,6 +170,25 @@ export default function FacturasPage() {
     }
   }
 
+  const handleSendInvoiceEmail = async (factura) => {
+    if (!factura.customers?.email) {
+      toast.error('El cliente no tiene un correo registrado')
+      return
+    }
+
+    setEmailingId(factura.id)
+    try {
+      const result = await facturasApi.sendEmail(factura.id)
+      if (!result.success) throw new Error(result.error || 'Error al enviar la factura')
+
+      toast.success(`Factura enviada a ${result.data.sent_to}`)
+    } catch (error) {
+      toast.error(getInvoiceEmailErrorMessage(error.message))
+    } finally {
+      setEmailingId(null)
+    }
+  }
+
   const handleSuccess = async () => {
     if (!empresaSeleccionada) return
 
@@ -172,7 +198,7 @@ export default function FacturasPage() {
   }
 
   const facturasFiltradas = useMemo(() => {
-    const term = deferredSearchTerm.trim().toLowerCase()
+    const term = normalizedSearchTerm.toLowerCase()
     if (!term) return facturas
 
     return facturas.filter((factura) => {
@@ -185,7 +211,7 @@ export default function FacturasPage() {
 
       return fields.some((field) => field?.toLowerCase().includes(term))
     })
-  }, [deferredSearchTerm, facturas])
+  }, [facturas, normalizedSearchTerm])
 
   const collectionRate =
     Number(stats.total_billed) > 0
@@ -441,7 +467,21 @@ export default function FacturasPage() {
                                 {formatInvoiceStatus(factura.status)}
                               </span>
                             </td>
-                            <td className="text-right font-black">{formatCurrency(factura.total || 0, currency)}</td>
+                            <td className="text-right font-black">
+                              <div>
+                                <p>{formatCurrency(factura.net_total ?? factura.total ?? 0, currency)}</p>
+                                {Number(factura.credit_notes_total || 0) > 0 ? (
+                                  <p className="mt-1 text-xs font-semibold text-amber-700">
+                                    Creditos: {formatCurrency(factura.credit_notes_total, currency)}
+                                  </p>
+                                ) : null}
+                                {Number(factura.debit_notes_total || 0) > 0 ? (
+                                  <p className="mt-1 text-xs font-semibold text-sky-700">
+                                    Debitos: {formatCurrency(factura.debit_notes_total, currency)}
+                                  </p>
+                                ) : null}
+                              </div>
+                            </td>
                             <td>
                               <div className="flex justify-end gap-2">
                                 <button
@@ -458,6 +498,17 @@ export default function FacturasPage() {
                                   {downloadingId === factura.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
                                   <span>PDF</span>
                                 </button>
+                                {canSendInvoiceEmail ? (
+                                  <button
+                                    onClick={() => handleSendInvoiceEmail(factura)}
+                                    disabled={emailingId === factura.id || !factura.customers?.email}
+                                    title={factura.customers?.email ? 'Enviar factura por correo' : 'El cliente no tiene correo registrado'}
+                                    className="inline-flex items-center gap-2 rounded-xl border border-primary-500/25 bg-primary-50 px-3 py-2 text-xs font-bold text-dark-DEFAULT transition hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                  >
+                                    {emailingId === factura.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
+                                    <span>Email</span>
+                                  </button>
+                                ) : null}
                                 {factura.status !== 'voided' && factura.status !== 'anulada' && factura.status !== 'pagada' ? (
                                   <button
                                     onClick={() => handleAnular(factura)}
@@ -504,7 +555,17 @@ export default function FacturasPage() {
                         </div>
                         <div className="rounded-2xl bg-primary-50/60 p-3">
                           <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Total</p>
-                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatCurrency(factura.total || 0, currency)}</p>
+                          <p className="mt-2 font-semibold text-dark-DEFAULT">{formatCurrency(factura.net_total ?? factura.total ?? 0, currency)}</p>
+                          {Number(factura.credit_notes_total || 0) > 0 ? (
+                            <p className="mt-1 text-xs font-semibold text-amber-700">
+                              Creditos: {formatCurrency(factura.credit_notes_total, currency)}
+                            </p>
+                          ) : null}
+                          {Number(factura.debit_notes_total || 0) > 0 ? (
+                            <p className="mt-1 text-xs font-semibold text-sky-700">
+                              Debitos: {formatCurrency(factura.debit_notes_total, currency)}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
                       <div className="mt-4 flex flex-wrap gap-2">
@@ -519,6 +580,17 @@ export default function FacturasPage() {
                           {downloadingId === factura.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                           <span>PDF</span>
                         </button>
+                        {canSendInvoiceEmail ? (
+                          <button
+                            onClick={() => handleSendInvoiceEmail(factura)}
+                            disabled={emailingId === factura.id || !factura.customers?.email}
+                            title={factura.customers?.email ? 'Enviar factura por correo' : 'El cliente no tiene correo registrado'}
+                            className="inline-flex items-center gap-2 rounded-xl border border-primary-500/25 bg-primary-50 px-4 py-2 text-sm font-bold text-dark-DEFAULT disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {emailingId === factura.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+                            <span>Email</span>
+                          </button>
+                        ) : null}
                       </div>
                     </article>
                   ))}

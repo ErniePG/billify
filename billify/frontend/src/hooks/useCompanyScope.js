@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 
 import { useAuthStore } from '../store/authStore'
+import { useCompanySettings } from './useCompanySettings'
 import { useCompanyScopeStore } from '../store/companyScopeStore'
 import {
   COMPANY_ROLES,
@@ -28,8 +29,17 @@ export const useCompanyScope = () => {
       return
     }
 
-    loadCompanies(user)
-  }, [user, loadCompanies, reset])
+    const hasMembershipHints = Boolean(Number(user?.company_id || 0) || user?.companies?.length)
+    const shouldForceRetry = initialized && companies.length === 0 && hasMembershipHints
+
+    loadCompanies(user, shouldForceRetry ? { force: true } : undefined)
+  }, [companies.length, initialized, loadCompanies, reset, user])
+
+  useEffect(() => {
+    if (!initialized || activeCompanyId || companies.length === 0) return
+
+    setActiveCompanyId(companies[0].id)
+  }, [activeCompanyId, companies, initialized, setActiveCompanyId])
 
   const isSuperAdmin = useMemo(() => isSuperAdminUser(user), [user])
   const activeCompany = useMemo(
@@ -40,6 +50,9 @@ export const useCompanyScope = () => {
     () => resolveCompanyRole(activeCompany, isSuperAdmin),
     [activeCompany, isSuperAdmin]
   )
+  const { companySettings } = useCompanySettings(activeCompanyId, {
+    enabled: Boolean(activeCompanyId),
+  })
   const activeCompanyRoleLabel = useMemo(
     () => formatWorkspaceRoleLabel(activeCompanyRole, isSuperAdmin),
     [activeCompanyRole, isSuperAdmin]
@@ -54,8 +67,11 @@ export const useCompanyScope = () => {
     [companies, isSuperAdmin]
   )
   const permissions = useMemo(
-    () => getCompanyAccess(activeCompanyRole, { isSuperAdmin }),
-    [activeCompanyRole, isSuperAdmin]
+    () => getCompanyAccess(activeCompanyRole, {
+      isSuperAdmin,
+      permissionOverrides: companySettings.permission_overrides,
+    }),
+    [activeCompanyRole, companySettings.permission_overrides, isSuperAdmin]
   )
 
   return {

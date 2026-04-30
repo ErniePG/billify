@@ -7,6 +7,10 @@ Reutilizables en routes y services.
 import re
 
 
+EMAIL_PATTERN = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
+EMAIL_VALIDATION_MESSAGE = 'Invalid email format. Use a standard address without spaces, accents, or the letter n with tilde.'
+
+
 def validate_cedula_rd(cedula: str) -> bool:
     """
     Valida el formato de cédula dominicana.
@@ -16,16 +20,9 @@ def validate_cedula_rd(cedula: str) -> bool:
     if not cedula:
         return False
 
-    clean = cedula.replace('-', '').replace(' ', '')
+    clean = re.sub(r'\D', '', str(cedula))
 
     if len(clean) != 11 or not clean.isdigit():
-        return False
-
-    try:
-        province = int(clean[:3])
-        if province < 1 or province > 32:
-            return False
-    except ValueError:
         return False
 
     return True
@@ -40,7 +37,7 @@ def validate_rnc_rd(rnc: str) -> bool:
     if not rnc:
         return False
 
-    clean = rnc.replace('-', '').replace(' ', '')
+    clean = re.sub(r'\D', '', str(rnc))
 
     if len(clean) not in [9, 11] or not clean.isdigit():
         return False
@@ -53,8 +50,8 @@ def validate_email(email: str) -> bool:
     if not email:
         return True  # Email es opcional en la mayoría de entidades
 
-    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-    return bool(re.match(pattern, email))
+    normalized = str(email).strip()
+    return bool(EMAIL_PATTERN.fullmatch(normalized))
 
 
 def validate_phone_rd(phone: str) -> bool:

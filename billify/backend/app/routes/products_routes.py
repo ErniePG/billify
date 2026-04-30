@@ -1,4 +1,4 @@
-"""
+﻿"""
 Rutas para gestión de Productos/Servicios (Products)
 Refactorizado a inglés — arquitectura POO
 """
@@ -6,9 +6,10 @@ Refactorizado a inglés — arquitectura POO
 from flask import Blueprint, request, jsonify
 import os
 import uuid
-from supabase import create_client
+from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
-from app.utils.constants import CompanyRoles
+from app.utils.company_permissions import CompanyPermissionService
+from app.utils.safe_logging import log_exception
 
 products_bp = Blueprint('products', __name__)
 
@@ -25,16 +26,12 @@ class ProductModel:
         self.supabase = self._get_client()
 
     def _get_client(self):
-        url = os.getenv("SUPABASE_URL")
-        key = os.getenv("SUPABASE_KEY")
-        if not url or not key:
-            raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
-        return create_client(url, key)
+        return get_supabase_client()
 
-    def get_by_company(self, company_id, search=None, product_type=None, category_id=None):
+    def get_by_company(self, company_id, search=None, product_type=None, category_id=None, branch_id=None):
         """Retorna productos de una empresa con filtros opcionales."""
         query = self.supabase.table('products') \
-            .select('*, categories(id, name)') \
+            .select('*, categories(id, name), branches:branch_id(id, name, code, is_main)') \
             .eq('company_id', company_id) \
             .eq('is_active', True)
 
@@ -47,26 +44,36 @@ class ProductModel:
         if category_id:
             query = query.eq('category_id', category_id)
 
+        if branch_id:
+            query = query.eq('branch_id', branch_id)
+
         result = query.order('created_at', desc=True).execute()
         return result.data or []
 
     def get_by_id(self, product_id):
         """Retorna un producto por su ID."""
         result = self.supabase.table('products') \
-            .select('*, categories(id, name)') \
+            .select('*, categories(id, name), branches:branch_id(id, name, code, is_main)') \
             .eq('id', product_id) \
             .single() \
             .execute()
         return result.data
 
-    def code_exists(self, company_id, code):
+    def code_exists(self, company_id, branch_id, code, exclude_product_id=None):
         """Verifica si ya existe un producto con ese código en la empresa."""
         result = self.supabase.table('products') \
             .select('id') \
             .eq('company_id', company_id) \
+            .eq('branch_id', branch_id) \
             .eq('code', code) \
             .execute()
-        return bool(result.data)
+        if not result.data:
+            return False
+
+        if exclude_product_id is None:
+            return True
+
+        return any(int(product['id']) != int(exclude_product_id) for product in result.data)
 
     def create(self, data):
         """Crea un nuevo producto."""
@@ -78,7 +85,7 @@ class ProductModel:
     def update(self, product_id, data):
         """Actualiza un producto existente."""
         allowed = [
-            'name', 'description', 'category_id', 'type',
+            'branch_id', 'code', 'name', 'description', 'category_id', 'type',
             'price', 'cost', 'has_tax', 'tax_rate',
             'unit_of_measure', 'stock', 'min_stock', 'track_stock',
             'image_url', 'additional_images', 'is_active'
@@ -102,15 +109,17 @@ class ProductModel:
             .execute()
         return bool(result.data)
 
-    def get_stats(self, company_id):
+    def get_stats(self, company_id, branch_id=None):
         """Retorna estadísticas de productos de una empresa."""
         result = self.supabase.table('products') \
-            .select('id, price, cost, stock, type') \
+            .select('id, branch_id, price, cost, stock, min_stock, type') \
             .eq('company_id', company_id) \
             .eq('is_active', True) \
             .execute()
 
         data = result.data or []
+        if branch_id:
+            data = [product for product in data if int(product.get('branch_id') or 0) == int(branch_id)]
         total = len(data)
         services = sum(1 for p in data if p['type'] == 'servicio')
         physical = total - services
@@ -124,7 +133,7 @@ class ProductModel:
         # Productos con stock bajo (menos de 10 unidades)
         low_stock = sum(
             1 for p in data
-            if p.get('type') == 'producto' and p.get('stock', 0) < 10
+            if p.get('type') == 'producto' and p.get('stock', 0) <= max(int(p.get('min_stock') or 0), 0)
         )
 
         return {
@@ -160,9 +169,7 @@ class ProductImageService:
         self.supabase = self._get_client()
 
     def _get_client(self):
-        url = os.getenv("SUPABASE_URL")
-        key = os.getenv("SUPABASE_KEY")
-        return create_client(url, key)
+        return get_supabase_client()
 
     def validate_file(self, filename):
         """Valida que la extensión del archivo sea permitida."""
@@ -211,45 +218,46 @@ class ProductController:
         self.model = ProductModel()
         self.image_service = ProductImageService()
         self.supabase = self._get_client()
+        self.permissions = CompanyPermissionService(self.supabase)
 
     def _get_client(self):
-        url = os.getenv("SUPABASE_URL")
-        key = os.getenv("SUPABASE_KEY")
-        return create_client(url, key)
-
-    def _check_access(self, user_id, company_id):
-        """Verifica que el usuario tenga acceso a la empresa."""
-        result = self.supabase.table('company_users') \
-            .select('id, company_role, is_owner') \
-            .eq('user_id', user_id) \
-            .eq('company_id', company_id) \
-            .execute()
-        return result.data[0] if result.data else None
+        return get_supabase_client()
 
     def _ensure_read_access(self, user, company_id):
-        if user.get('is_super_admin'):
-            return None
-
-        membership = self._check_access(user['id'], company_id)
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.PRODUCT_VIEW_ROLES:
-            raise PermissionError('You do not have access to this company')
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'view_products',
+            'You do not have access to products in this company',
+        )
 
     def _ensure_write_access(self, user, company_id):
-        if user.get('is_super_admin'):
-            return None
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_products',
+            'You do not have permission to manage products in this company',
+        )
 
-        membership = self._check_access(user['id'], company_id)
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.PRODUCT_WRITE_ROLES:
-            raise PermissionError('You do not have permission to manage products in this company')
-        return membership
+    def _ensure_branch_belongs_to_company(self, company_id, branch_id):
+        result = self.supabase.table('branches') \
+            .select('id, name, code, is_main') \
+            .eq('id', branch_id) \
+            .eq('company_id', company_id) \
+            .single() \
+            .execute()
 
-    def list_products(self, user, company_id, search=None, product_type=None, category_id=None):
+        if not result.data:
+            raise ValueError('Branch not found or does not belong to this company')
+
+        return result.data
+
+    def list_products(self, user, company_id, search=None, product_type=None, category_id=None, branch_id=None):
         """Lista productos de una empresa con verificación de acceso."""
         self._ensure_read_access(user, company_id)
-        return self.model.get_by_company(company_id, search, product_type, category_id)
+        if branch_id:
+            self._ensure_branch_belongs_to_company(company_id, branch_id)
+        return self.model.get_by_company(company_id, search, product_type, category_id, branch_id)
 
     def get_product(self, user, product_id):
         """Obtiene un producto verificando acceso."""
@@ -263,21 +271,24 @@ class ProductController:
 
     def create_product(self, user, data):
         """Crea un producto con validaciones."""
-        required = ['company_id', 'code', 'name', 'price']
+        required = ['company_id', 'branch_id', 'code', 'name', 'price']
         for field in required:
             if field not in data:
                 raise ValueError(f'Required field: {field}')
 
         company_id = data['company_id']
+        branch_id = int(data['branch_id'])
 
         self._ensure_write_access(user, company_id)
+        self._ensure_branch_belongs_to_company(company_id, branch_id)
 
         # Verificar código único en la empresa
-        if self.model.code_exists(company_id, data['code']):
+        if self.model.code_exists(company_id, branch_id, data['code']):
             raise ValueError('A product with this code already exists')
 
         product_data = {
             'company_id': company_id,
+            'branch_id': branch_id,
             'code': data['code'],
             'name': data['name'],
             'description': data.get('description', ''),
@@ -304,6 +315,16 @@ class ProductController:
             raise ValueError('Product not found')
 
         self._ensure_write_access(user, product['company_id'])
+        target_branch_id = int(data.get('branch_id', product.get('branch_id')))
+        next_code = str(data.get('code') or product.get('code') or '').strip()
+        self._ensure_branch_belongs_to_company(product['company_id'], target_branch_id)
+        if self.model.code_exists(
+            product['company_id'],
+            target_branch_id,
+            next_code,
+            exclude_product_id=product_id,
+        ):
+            raise ValueError('A product with this code already exists in the selected branch')
 
         return self.model.update(product_id, data)
 
@@ -321,10 +342,12 @@ class ProductController:
         """Sube una imagen de producto y retorna la URL."""
         return self.image_service.upload(file)
 
-    def get_stats(self, user, company_id):
+    def get_stats(self, user, company_id, branch_id=None):
         """Obtiene estadisticas con acceso de lectura."""
         self._ensure_read_access(user, company_id)
-        return self.model.get_stats(company_id)
+        if branch_id:
+            self._ensure_branch_belongs_to_company(company_id, branch_id)
+        return self.model.get_stats(company_id, branch_id)
 
 
 # ============================================================
@@ -346,15 +369,14 @@ def list_products():
             company_id,
             search=request.args.get('search'),
             product_type=request.args.get('type'),
-            category_id=request.args.get('category_id', type=int)
+            category_id=request.args.get('category_id', type=int),
+            branch_id=request.args.get('branch_id', type=int)
         )
         return jsonify({'success': True, 'data': products}), 200
     except PermissionError as e:
         return jsonify({'success': False, 'error': str(e)}), 403
     except Exception as e:
-        print(f"❌ Error list_products: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error list_products', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -371,7 +393,7 @@ def get_product(product_id):
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     except Exception as e:
-        print(f"❌ Error get_product: {e}")
+        log_exception('Error get_product', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -394,9 +416,7 @@ def create_product():
         status = 409 if 'already exists' in str(e) else 400
         return jsonify({'success': False, 'error': str(e)}), status
     except Exception as e:
-        print(f"❌ Error create_product: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error create_product', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -418,7 +438,7 @@ def update_product(product_id):
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
-        print(f"❌ Error update_product: {e}")
+        log_exception('Error update_product', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -438,7 +458,7 @@ def delete_product(product_id):
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     except Exception as e:
-        print(f"❌ Error delete_product: {e}")
+        log_exception('Error delete_product', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -465,7 +485,7 @@ def upload_image():
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
-        print(f"❌ Error upload_image: {e}")
+        log_exception('Error upload_image', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -478,7 +498,7 @@ def list_categories():
         categories = model.get_all_categories()
         return jsonify({'success': True, 'data': categories}), 200
     except Exception as e:
-        print(f"❌ Error list_categories: {e}")
+        log_exception('Error list_categories', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -492,10 +512,15 @@ def stats_products():
             return jsonify({'success': False, 'error': 'company_id is required'}), 400
 
         controller = ProductController()
-        stats = controller.get_stats(request.user, company_id)
+        stats = controller.get_stats(
+            request.user,
+            company_id,
+            branch_id=request.args.get('branch_id', type=int)
+        )
         return jsonify({'success': True, 'data': stats}), 200
     except PermissionError as e:
         return jsonify({'success': False, 'error': str(e)}), 403
     except Exception as e:
-        print(f"❌ Error stats_products: {e}")
+        log_exception('Error stats_products', e)
         return jsonify({'success': False, 'error': str(e)}), 500
+

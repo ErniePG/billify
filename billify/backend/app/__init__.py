@@ -17,7 +17,13 @@ def create_app(config_name='default'):
     mail.init_app(app)
     bcrypt.init_app(app)
 
-    CORS(app, origins=app.config['CORS_ORIGINS'], supports_credentials=True)
+    CORS(
+        app,
+        origins=app.config['CORS_ORIGINS'],
+        supports_credentials=True,
+        allow_headers=['Authorization', 'Content-Type'],
+        methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    )
 
     from app.routes import register_routes
 

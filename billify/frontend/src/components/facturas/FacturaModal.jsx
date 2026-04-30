@@ -1,39 +1,87 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { 
-  X, Save, Plus, Trash2, Search,
+  X, Save, Plus, Trash2, Search, Mail, ArrowDownRight, ArrowUpRight, History,
   User, Building2, Calendar, FileText,
   Package, Percent, Calculator
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
-import { useInvoiceCatalogsQuery } from '../../hooks/useWorkspaceQueries'
+import { facturasApi } from '../../hooks/useApi'
+import {
+  invalidateInvoiceWorkspace,
+  useInvoiceCatalogsQuery,
+  workspaceQueryKeys,
+} from '../../hooks/useWorkspaceQueries'
+import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
 import { calcDueDate, formatCurrency, todayISO } from '../../utils/formatters'
+import {
+  buildInvoiceTermsText,
+  describeOverduePolicy,
+  describePaymentCondition,
+  getDaysBetweenDates,
+  getPaymentTermPresetValue,
+  INVOICE_OVERDUE_POLICIES,
+  normalizeOverduePolicy,
+  normalizePaymentTermsDays,
+  OVERDUE_POLICY_OPTIONS,
+  PAYMENT_TERM_PRESET_OPTIONS,
+} from '../../utils/invoiceTerms'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 const EMPTY_CLIENTES = []
 const EMPTY_PRODUCTOS = []
 const EMPTY_SUCURSALES = []
+const buildCreditNoteForm = () => ({
+  note_type: 'credito',
+  amount: '',
+  reason: '',
+  description: '',
+})
 
 const buildInvoiceForm = (companySettings = {}) => {
   const issueDate = todayISO()
-  const paymentTermsDays = Number.parseInt(companySettings.payment_terms_days, 10) || 0
+  const paymentTermsDays = normalizePaymentTermsDays(companySettings.payment_terms_days, 0)
+  const overduePolicy = normalizeOverduePolicy(
+    companySettings.default_overdue_policy,
+    INVOICE_OVERDUE_POLICIES.MARK_OVERDUE
+  )
 
   return {
     branch_id: '',
     customer_id: '',
     issue_date: issueDate,
     due_date: calcDueDate(issueDate, paymentTermsDays),
+    payment_terms_days: paymentTermsDays,
+    overdue_policy: overduePolicy,
+    currency: companySettings.currency || 'RD$',
+    retention_rate: Number(companySettings.default_retention_rate || 0),
+    terms_additional: '',
     items: [],
     discount_percent: 0,
     notes: companySettings.default_invoice_notes || '',
-    terms: ''
   }
 }
 
+const convertPriceFromBase = (amount, invoiceCurrency, companySettings) => {
+  const baseCurrency = companySettings.currency || 'RD$'
+  if (invoiceCurrency === baseCurrency) return Number(amount || 0)
+
+  const rate = Number(companySettings.exchange_rates?.[invoiceCurrency] || 1)
+  if (!Number.isFinite(rate) || rate <= 0) return Number(amount || 0)
+
+  return Number(amount || 0) / rate
+}
+
 export default function FacturaModal({ factura, empresaId, modo = 'crear', onClose, onSuccess }) {
+  const queryClient = useQueryClient()
+  const { can } = useCompanyScope()
   const [loading, setLoading] = useState(false)
+  const [viewFactura, setViewFactura] = useState(factura || null)
+  const [creditNoteLoading, setCreditNoteLoading] = useState(false)
+  const [creditNoteForm, setCreditNoteForm] = useState(buildCreditNoteForm())
   const { companySettings } = useCompanySettings(empresaId, { enabled: Boolean(empresaId) })
-  const currency = companySettings.currency
+  const companyCurrency = companySettings.currency || 'RD$'
   const defaultTaxRate = companySettings.tax_rate || 18
   const {
     data: invoiceCatalogs,
@@ -43,29 +91,64 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   const clientes = invoiceCatalogs?.customers ?? EMPTY_CLIENTES
   const productos = invoiceCatalogs?.products ?? EMPTY_PRODUCTOS
   const sucursales = invoiceCatalogs?.branches ?? EMPTY_SUCURSALES
+  const currentFactura = modo === 'ver' ? (viewFactura || factura) : factura
+  const canManageCreditNotes = can('manage_credit_notes')
+  const canSendInvoiceEmail = can('view_invoices')
+  const currentPaymentTermsDays = normalizePaymentTermsDays(
+    currentFactura?.payment_terms_days,
+    currentFactura ? getDaysBetweenDates(currentFactura.issue_date, currentFactura.due_date) : 0
+  )
+  const currentOverduePolicy = normalizeOverduePolicy(
+    currentFactura?.overdue_policy,
+    INVOICE_OVERDUE_POLICIES.MARK_OVERDUE
+  )
 
   // FormData con los nuevos nombres de columna
   const [formData, setFormData] = useState(() => buildInvoiceForm(companySettings))
+  const [sendingEmail, setSendingEmail] = useState(false)
+  const currency = currentFactura?.currency || formData.currency || companyCurrency
 
   // Item temporal para agregar
   const [itemTemp, setItemTemp] = useState({ product_id: '', quantity: 1, discount_percent: 0 })
   const [searchProducto, setSearchProducto] = useState('')
   const [showProductoSearch, setShowProductoSearch] = useState(false)
+  const selectedCustomer = useMemo(
+    () => clientes.find((customer) => String(customer.id) === String(formData.customer_id)) || null,
+    [clientes, formData.customer_id]
+  )
+  const customerTaxExempt = Boolean(
+    companySettings.allow_tax_exempt_customers && selectedCustomer && selectedCustomer.has_tax === false
+  )
+  const supportedCurrencies = useMemo(
+    () =>
+      (companySettings.supported_currencies || [companyCurrency]).map((item) => ({
+        value: item,
+        label: item,
+      })),
+    [companyCurrency, companySettings.supported_currencies]
+  )
 
   useEffect(() => {
     if (modo !== 'ver' || !factura) return
+
+    setViewFactura(factura)
+    setCreditNoteForm(buildCreditNoteForm())
 
     setFormData({
       branch_id: factura.branch_id,
       customer_id: factura.customer_id,
       issue_date: factura.issue_date,
       due_date: factura.due_date || '',
+      payment_terms_days: normalizePaymentTermsDays(factura.payment_terms_days, getDaysBetweenDates(factura.issue_date, factura.due_date)),
+      overdue_policy: normalizeOverduePolicy(factura.overdue_policy, INVOICE_OVERDUE_POLICIES.MARK_OVERDUE),
+      currency: factura.currency || companyCurrency,
+      retention_rate: Number(factura.retention_rate || 0),
+      terms_additional: '',
       items: factura.items || [],
       discount_percent: factura.discount_percent || 0,
       notes: factura.notes || '',
-      terms: factura.terms || ''
     })
-  }, [factura, modo])
+  }, [companyCurrency, factura, modo])
 
   useEffect(() => {
     if (!catalogsError) return
@@ -79,10 +162,28 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
     setFormData((current) => ({
       ...current,
-      due_date: current.due_date || calcDueDate(current.issue_date, companySettings.payment_terms_days || 0),
+      payment_terms_days:
+        current.payment_terms_days ?? normalizePaymentTermsDays(companySettings.payment_terms_days, 0),
+      overdue_policy: current.overdue_policy || normalizeOverduePolicy(companySettings.default_overdue_policy),
+      currency: current.currency || companyCurrency,
+      retention_rate:
+        current.retention_rate ?? Number(companySettings.default_retention_rate || 0),
+      due_date:
+        current.due_date ||
+        calcDueDate(
+          current.issue_date,
+          normalizePaymentTermsDays(current.payment_terms_days ?? companySettings.payment_terms_days, 0)
+        ),
       notes: current.notes || companySettings.default_invoice_notes || '',
     }))
-  }, [companySettings.default_invoice_notes, companySettings.payment_terms_days, modo])
+  }, [
+    companyCurrency,
+    companySettings.default_invoice_notes,
+    companySettings.default_overdue_policy,
+    companySettings.default_retention_rate,
+    companySettings.payment_terms_days,
+    modo,
+  ])
 
   useEffect(() => {
     if (modo !== 'crear' || !sucursales.length) return
@@ -93,26 +194,100 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       const principal = sucursales.find((sucursal) => sucursal.is_main)
       return {
         ...prev,
-        branch_id: (principal || sucursales[0]).id,
+        branch_id: String((principal || sucursales[0]).id),
       }
     })
   }, [modo, sucursales])
 
   const handleChange = (e) => {
     const { name, value } = e.target
+
+    if (
+      name === 'branch_id' &&
+      modo === 'crear' &&
+      formData.items.length > 0 &&
+      String(formData.branch_id || '') !== String(value || '')
+    ) {
+      toast.error('Vacia los items actuales antes de cambiar de sucursal')
+      return
+    }
+
+    if (name === 'branch_id' && modo === 'crear') {
+      setItemTemp({ product_id: '', quantity: 1, discount_percent: 0 })
+      setSearchProducto('')
+      setShowProductoSearch(false)
+    }
+
     setFormData((prev) => {
       const nextForm = { ...prev, [name]: value }
 
-      if (name === 'issue_date' && modo === 'crear') {
-        const currentAutoDueDate = calcDueDate(prev.issue_date, companySettings.payment_terms_days || 0)
-        if (!prev.due_date || prev.due_date === currentAutoDueDate) {
-          nextForm.due_date = calcDueDate(value, companySettings.payment_terms_days || 0)
+      if (name === 'customer_id' && modo === 'crear') {
+        const customer = clientes.find((item) => String(item.id) === String(value))
+        if (customer) {
+          const nextTaxExempt = Boolean(
+            companySettings.allow_tax_exempt_customers && customer.has_tax === false
+          )
+          const preferredCurrency = (companySettings.supported_currencies || []).includes(customer.preferred_currency)
+            ? customer.preferred_currency
+            : null
+          nextForm.currency = preferredCurrency || prev.currency || companyCurrency
+          nextForm.retention_rate = Number(
+            customer.retention_rate ?? companySettings.default_retention_rate ?? 0
+          )
+          nextForm.items = (prev.items || []).map((item) => {
+            const subtotal = parseFloat(item.subtotal || 0)
+            const taxAmount = item.has_tax && !nextTaxExempt
+              ? subtotal * (parseFloat(item.tax_rate || defaultTaxRate) / 100)
+              : 0
+            return {
+              ...item,
+              is_tax_exempt: nextTaxExempt,
+              tax_amount: taxAmount,
+              total: subtotal + taxAmount,
+            }
+          })
         }
+      }
+
+      if (name === 'payment_terms_days') {
+        const nextPaymentTermsDays = normalizePaymentTermsDays(value, prev.payment_terms_days)
+        nextForm.payment_terms_days = nextPaymentTermsDays
+        nextForm.due_date = calcDueDate(prev.issue_date, nextPaymentTermsDays)
+      }
+
+      if (name === 'overdue_policy') {
+        nextForm.overdue_policy = normalizeOverduePolicy(value)
+      }
+
+      if (name === 'issue_date' && modo === 'crear') {
+        nextForm.due_date = calcDueDate(value, prev.payment_terms_days)
+      }
+
+      if (name === 'due_date' && modo === 'crear') {
+        nextForm.payment_terms_days = getDaysBetweenDates(prev.issue_date, value)
       }
 
       return nextForm
     })
   }
+
+  const generatedTerms = useMemo(
+    () => buildInvoiceTermsText({
+      paymentTermsDays: formData.payment_terms_days,
+      overduePolicy: formData.overdue_policy,
+      extraTerms: formData.terms_additional,
+    }),
+    [formData.overdue_policy, formData.payment_terms_days, formData.terms_additional]
+  )
+  const paymentTermPreset = getPaymentTermPresetValue(formData.payment_terms_days)
+  const selectedBranchId = String(formData.branch_id || '')
+  const productosSucursal = useMemo(
+    () =>
+      selectedBranchId
+        ? productos.filter((producto) => String(producto.branch_id || '') === selectedBranchId)
+        : EMPTY_PRODUCTOS,
+    [productos, selectedBranchId]
+  )
 
   const handleItemTempChange = (e) => {
     const { name, value } = e.target
@@ -136,7 +311,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     if (!itemTemp.product_id) { toast.error('Selecciona un producto'); return }
     if (itemTemp.quantity <= 0) { toast.error('La cantidad debe ser mayor a 0'); return }
 
-    const producto = productos.find(p => p.id === parseInt(itemTemp.product_id))
+    const producto = productosSucursal.find(p => p.id === parseInt(itemTemp.product_id))
     if (!producto) { toast.error('Producto no encontrado'); return }
 
     // track_stock en lugar de controla_stock
@@ -151,7 +326,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
     // Calcular totales — price en lugar de precio, has_tax/tax_rate en lugar de itbis/tasa_itbis
     const qty = parseFloat(itemTemp.quantity)
-    const unitPrice = parseFloat(producto.price)
+    const unitPrice = convertPriceFromBase(producto.price, formData.currency, companySettings)
     const discPct = parseFloat(itemTemp.discount_percent || 0)
 
     const grossSubtotal = qty * unitPrice
@@ -159,7 +334,8 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     const subtotal = grossSubtotal - discountAmount
 
     let taxAmount = 0
-    if (producto.has_tax) {
+    const isTaxExempt = customerTaxExempt
+    if (producto.has_tax && !isTaxExempt) {
       const taxRate = parseFloat(producto.tax_rate || defaultTaxRate)
       taxAmount = subtotal * (taxRate / 100)
     }
@@ -175,6 +351,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       discount_percent: discPct,
       discount_amount: discountAmount,
       has_tax: producto.has_tax,
+      is_tax_exempt: isTaxExempt,
       tax_rate: producto.tax_rate || defaultTaxRate,
       tax_amount: taxAmount,
       subtotal: subtotal,
@@ -200,7 +377,9 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     const gross = qty * parseFloat(item.unit_price)
     const discountAmount = gross * (parseFloat(item.discount_percent || 0) / 100)
     const subtotal = gross - discountAmount
-    const taxAmount = item.has_tax ? subtotal * (parseFloat(item.tax_rate || defaultTaxRate) / 100) : 0
+    const taxAmount = item.has_tax && !item.is_tax_exempt
+      ? subtotal * (parseFloat(item.tax_rate || defaultTaxRate) / 100)
+      : 0
     const total = subtotal + taxAmount
 
     items[index] = { ...item, quantity: qty, discount_amount: discountAmount, subtotal, tax_amount: taxAmount, total }
@@ -209,15 +388,29 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
   const calcularTotales = () => {
     const subtotal = formData.items.reduce((sum, item) => sum + parseFloat(item.subtotal || 0), 0)
+    const taxableSubtotal = formData.items.reduce(
+      (sum, item) => sum + (item.is_tax_exempt ? 0 : parseFloat(item.subtotal || 0)),
+      0
+    )
+    const exemptSubtotal = formData.items.reduce(
+      (sum, item) => sum + (item.is_tax_exempt ? parseFloat(item.subtotal || 0) : 0),
+      0
+    )
     const taxTotal = formData.items.reduce((sum, item) => sum + parseFloat(item.tax_amount || 0), 0)
     const discPct = parseFloat(formData.discount_percent || 0)
     const discountMonto = subtotal * (discPct / 100)
-    const total = subtotal + taxTotal - discountMonto
+    const grossTotal = subtotal + taxTotal - discountMonto
+    const retentionAmount = taxableSubtotal * (parseFloat(formData.retention_rate || 0) / 100)
+    const total = grossTotal - retentionAmount
 
     return {
       subtotal: subtotal.toFixed(2),
+      taxableSubtotal: taxableSubtotal.toFixed(2),
+      exemptSubtotal: exemptSubtotal.toFixed(2),
       tax: taxTotal.toFixed(2),
       discount: discountMonto.toFixed(2),
+      grossTotal: grossTotal.toFixed(2),
+      retention: retentionAmount.toFixed(2),
       total: total.toFixed(2)
     }
   }
@@ -232,15 +425,17 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
     setLoading(true)
     try {
-      const token = localStorage.getItem('token')
-
-      // Nuevo endpoint: /invoices con los nuevos nombres de campo
       const payload = {
         company_id: empresaId,
         branch_id: parseInt(formData.branch_id),
         customer_id: parseInt(formData.customer_id),
         issue_date: formData.issue_date,
         due_date: formData.due_date || null,
+        payment_terms_days: normalizePaymentTermsDays(formData.payment_terms_days, 0),
+        overdue_policy: normalizeOverduePolicy(formData.overdue_policy),
+        currency: formData.currency,
+        retention_rate: parseFloat(formData.retention_rate || 0),
+        terms_additional: formData.terms_additional,
         items: formData.items.map(item => ({
           product_id: item.product_id,
           quantity: item.quantity,
@@ -248,30 +443,135 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
         })),
         discount_percent: parseFloat(formData.discount_percent || 0),
         notes: formData.notes,
-        terms: formData.terms
+        terms: generatedTerms
       }
 
-      const response = await fetch(`${API_URL}/invoices`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      const data = await response.json()
+      const precheck = await facturasApi.precheck(payload)
+      if (!precheck.success) {
+        throw new Error(precheck.error || 'Error en la validacion previa de la factura')
+      }
 
-      if (!response.ok || !data.success) throw new Error(data.error || 'Error al crear factura')
+      const precheckWarnings = Array.isArray(precheck.data?.warnings) ? precheck.data.warnings : []
+      if (precheckWarnings.length > 0) {
+        const warningMessage = precheckWarnings
+          .map((warning) => warning.message)
+          .filter(Boolean)
+          .join(' ')
 
-      // invoice_number en lugar de numero_factura
-      toast.success(`Factura ${data.data.invoice_number} creada exitosamente`)
+        if (warningMessage) {
+          toast(warningMessage)
+        }
+      }
+
+      const createPayload = {
+        ...payload,
+        currency: precheck.data?.currency || payload.currency,
+        retention_rate: precheck.data?.retention_rate ?? payload.retention_rate,
+        due_date: precheck.data?.due_date || payload.due_date,
+        payment_terms_days: precheck.data?.payment_terms_days ?? payload.payment_terms_days,
+        overdue_policy: precheck.data?.overdue_policy || payload.overdue_policy,
+        terms: precheck.data?.terms || payload.terms,
+      }
+
+      const result = await facturasApi.create(createPayload)
+      if (!result.success) throw new Error(result.error || 'Error al crear factura')
+
+      toast.success(`Factura ${result.data.invoice_number} creada exitosamente`)
+      if (result.data?.email_delivery?.sent) {
+        toast.success(`Factura enviada por correo a ${result.data.email_delivery.sent_to}`)
+      } else if (result.data?.email_delivery?.mode === 'auto' && result.data?.email_delivery?.reason === 'customer_without_email') {
+        toast.error('La factura se creo, pero el cliente no tiene un correo registrado')
+      } else if (result.data?.email_delivery?.mode === 'auto' && result.data?.email_delivery?.reason === 'delivery_error') {
+        toast.error(getInvoiceEmailErrorMessage(result.data?.email_delivery?.error))
+      }
       onSuccess()
     } catch (error) {
-      toast.error(error.message)
+      toast.error(getInvoiceEmailErrorMessage(error.message))
     } finally { setLoading(false) }
   }
 
+  const handleSendInvoiceEmail = async () => {
+    if (!currentFactura?.id) return
+
+    setSendingEmail(true)
+    try {
+      const result = await facturasApi.sendEmail(currentFactura.id)
+      if (!result.success) throw new Error(result.error || 'Error al enviar la factura')
+
+      toast.success(`Factura enviada a ${result.data.sent_to}`)
+    } catch (error) {
+      toast.error(getInvoiceEmailErrorMessage(error.message))
+    } finally {
+      setSendingEmail(false)
+    }
+  }
+
+  const handleCreditNoteChange = (e) => {
+    const { name, value } = e.target
+    setCreditNoteForm((prev) => ({
+      ...prev,
+      [name]: value,
+    }))
+  }
+
+  const handleCreateCreditNote = async (e) => {
+    e.preventDefault()
+    if (!currentFactura?.id) return
+
+    const isCreditNote = creditNoteForm.note_type !== 'debito'
+    const noteLabel = isCreditNote ? 'nota de credito' : 'nota de debito'
+
+    if (!creditNoteForm.amount || Number(creditNoteForm.amount) <= 0) {
+      toast.error(`Ingresa un monto valido para la ${noteLabel}`)
+      return
+    }
+
+    if (isCreditNote && pendingBalance <= 0) {
+      toast.error('Esta factura no tiene balance disponible para una nota de credito')
+      return
+    }
+
+    if (!creditNoteForm.reason.trim()) {
+      toast.error(`Indica el motivo de la ${noteLabel}`)
+      return
+    }
+
+    setCreditNoteLoading(true)
+    try {
+      const payload = {
+        amount: Number(creditNoteForm.amount),
+        reason: creditNoteForm.reason.trim(),
+        description: creditNoteForm.description.trim(),
+      }
+      const result = isCreditNote
+        ? await facturasApi.createCreditNote(currentFactura.id, payload)
+        : await facturasApi.createDebitNote(currentFactura.id, payload)
+
+      if (!result.success) {
+        throw new Error(result.error || `Error al emitir la ${noteLabel}`)
+      }
+
+      setViewFactura(result.data)
+      queryClient.setQueryData(workspaceQueryKeys.invoices.detail(currentFactura.id), result.data)
+      await invalidateInvoiceWorkspace(queryClient, empresaId)
+      setCreditNoteForm(buildCreditNoteForm())
+      toast.success(`${isCreditNote ? 'Nota de credito' : 'Nota de debito'} emitida correctamente`)
+    } catch (error) {
+      toast.error(error.message || `Error al emitir la ${noteLabel}`)
+    } finally {
+      setCreditNoteLoading(false)
+    }
+  }
+
+  // Filtrar productos
+
   // Filtrar productos — name / code en lugar de nombre / codigo
   const productosDisponibles = useMemo(
-    () => productos.filter((producto) => !formData.items.some((item) => item.product_id === producto.id)),
-    [formData.items, productos]
+    () =>
+      productosSucursal.filter(
+        (producto) => !formData.items.some((item) => item.product_id === producto.id)
+      ),
+    [formData.items, productosSucursal]
   )
 
   const productosFiltrados = useMemo(() => {
@@ -289,6 +589,21 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       .slice(0, 8)
   }, [productosDisponibles, searchProducto])
 
+  const originalTotal = Number(currentFactura?.original_total ?? currentFactura?.total ?? 0)
+  const creditNotesTotal = Number(currentFactura?.credit_notes_total ?? 0)
+  const debitNotesTotal = Number(currentFactura?.debit_notes_total ?? 0)
+  const netTotal = Number(currentFactura?.net_total ?? currentFactura?.total ?? 0)
+  const totalPaid = Number(currentFactura?.total_paid ?? 0)
+  const pendingBalance = Number(currentFactura?.pending_balance ?? Math.max(netTotal - totalPaid, 0))
+  const adjustmentNotes = currentFactura?.adjustment_notes || currentFactura?.credit_notes || []
+  const isCreditAdjustment = creditNoteForm.note_type !== 'debito'
+  const adjustmentFormSubmitLabel = isCreditAdjustment ? 'Emitir nota de credito' : 'Emitir nota de debito'
+  const canManageAdjustmentNotes =
+    modo === 'ver' &&
+    canManageCreditNotes &&
+    currentFactura &&
+    !['voided', 'anulada'].includes(currentFactura.status)
+
   if (!empresaId && modo === 'crear') return null
 
   return (
@@ -300,12 +615,12 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
             <div>
               <h2 className="text-2xl font-bold">
                 {/* invoice_number en lugar de numero_factura */}
-                {modo === 'ver' ? `Factura ${factura?.invoice_number}` : 'Nueva Factura'}
+                {modo === 'ver' ? `Factura ${currentFactura?.invoice_number}` : 'Nueva Factura'}
               </h2>
-              {modo === 'ver' && factura && (
+              {modo === 'ver' && currentFactura && (
                 <p className="text-sm text-dark-DEFAULT/80 mt-1">
                   {/* customers.name / issue_date en lugar de clientes.nombre / fecha_emision */}
-                  Cliente: {factura.customers?.name} • Fecha: {new Date(factura.issue_date).toLocaleDateString('es-DO')}
+                  Cliente: {currentFactura.customers?.name} • Fecha: {new Date(currentFactura.issue_date).toLocaleDateString('es-DO')}
                 </p>
               )}
             </div>
@@ -316,7 +631,11 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
         </div>
 
         {/* Body */}
-        <form onSubmit={handleSubmit} className="overflow-y-auto" style={{ maxHeight: 'calc(95vh - 180px)' }}>
+        <form
+          onSubmit={modo === 'crear' ? handleSubmit : (event) => event.preventDefault()}
+          className="overflow-y-auto"
+          style={{ maxHeight: 'calc(95vh - 180px)' }}
+        >
           <div className="p-6 space-y-6">
             {loadingData ? (
               <div className="flex justify-center items-center py-20">
@@ -339,7 +658,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                       {sucursales.map(s => (
                         <option key={s.id} value={s.id}>
                           {/* name en lugar de nombre, is_main en lugar de is_principal */}
-                          {s.name} {s.is_main && '⭐'}
+                          {s.name} {s.is_main && '?'}
                         </option>
                       ))}
                     </select>
@@ -375,17 +694,124 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* due_date en lugar de fecha_vencimiento */}
+                  <div>
+                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <Percent className="inline h-4 w-4 mr-1" />
+                      Moneda de facturacion
+                    </label>
+                    <select
+                      name="currency"
+                      value={formData.currency}
+                      onChange={handleChange}
+                      disabled={modo === 'ver'}
+                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100"
+                    >
+                      {supportedCurrencies.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <Percent className="inline h-4 w-4 mr-1" />
+                      Retencion (%)
+                    </label>
+                    <input
+                      type="number"
+                      name="retention_rate"
+                      value={formData.retention_rate}
+                      onChange={handleChange}
+                      disabled={modo === 'ver'}
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-semibold text-dark-light mb-2">
                       <Calendar className="inline h-4 w-4 mr-1" />
-                      Fecha Vencimiento (opcional)
+                      Condicion de pago
+                    </label>
+                    <select
+                      value={paymentTermPreset}
+                      onChange={(event) => {
+                        if (event.target.value === 'custom') return
+                        handleChange({
+                          target: { name: 'payment_terms_days', value: event.target.value },
+                        })
+                      }}
+                      disabled={modo === 'ver'}
+                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100"
+                    >
+                      {PAYMENT_TERM_PRESET_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <Calendar className="inline h-4 w-4 mr-1" />
+                      Dias exactos de pago
+                    </label>
+                    <input
+                      type="number"
+                      name="payment_terms_days"
+                      value={formData.payment_terms_days}
+                      onChange={handleChange}
+                      disabled={modo === 'ver'}
+                      min="0"
+                      max="365"
+                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <Calendar className="inline h-4 w-4 mr-1" />
+                      Fecha Vencimiento
                     </label>
                     <input type="date" name="due_date" value={formData.due_date} onChange={handleChange}
                       disabled={modo === 'ver'}
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100" />
                   </div>
 
+                  <div className="md:col-span-2">
+                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <FileText className="inline h-4 w-4 mr-1" />
+                      Al vencerse la factura
+                    </label>
+                    <select
+                      name="overdue_policy"
+                      value={formData.overdue_policy}
+                      onChange={handleChange}
+                      disabled={modo === 'ver'}
+                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100"
+                    >
+                      {OVERDUE_POLICY_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-2 text-xs text-dark-light">
+                      {OVERDUE_POLICY_OPTIONS.find((option) => option.value === formData.overdue_policy)?.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* discount_percent en lugar de descuento_porcentaje */}
                   <div>
                     <label className="block text-sm font-semibold text-dark-light mb-2">
@@ -395,6 +821,11 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     <input type="number" name="discount_percent" value={formData.discount_percent}
                       onChange={handleChange} disabled={modo === 'ver'} min="0" max="100" step="0.01"
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100" />
+                  </div>
+
+                  <div className="rounded-xl border border-primary-500/25 bg-primary-50 p-4">
+                    <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Resumen de terminos</p>
+                    <p className="mt-3 text-sm leading-6 text-dark-DEFAULT">{generatedTerms}</p>
                   </div>
                 </div>
 
@@ -425,8 +856,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                           <div className="absolute z-10 w-full mt-1 bg-white border-2 border-secondary-300 rounded-lg shadow-lg max-h-60 overflow-y-auto">
                             {productosFiltrados.length === 0 && (
                               <div className="px-4 py-3 text-sm text-dark-light">
-                                {productosDisponibles.length === 0
-                                  ? 'Esta empresa no tiene productos disponibles para agregar.'
+                                {!formData.branch_id
+                                  ? 'Selecciona una sucursal antes de buscar productos.'
+                                  : productosDisponibles.length === 0
+                                  ? 'Esta sucursal no tiene productos disponibles para agregar.'
                                   : 'No se encontraron productos con esa busqueda.'}
                               </div>
                             )}
@@ -564,9 +997,19 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     </h3>
                     <div className="space-y-3">
                       <div className="flex justify-between items-center">
+                        <span className="text-dark-light font-semibold">Moneda:</span>
+                        <span className="text-lg font-semibold text-dark-DEFAULT">{currency}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
                         <span className="text-dark-light font-semibold">Subtotal:</span>
                         <span className="text-xl font-bold text-dark-DEFAULT">{formatCurrency(totales.subtotal, currency)}</span>
                       </div>
+                      {parseFloat(totales.exemptSubtotal) > 0 && (
+                        <div className="flex justify-between items-center">
+                          <span className="text-dark-light font-semibold">Exento:</span>
+                          <span className="text-lg font-semibold text-dark-DEFAULT">{formatCurrency(totales.exemptSubtotal, currency)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center">
                         <span className="text-dark-light font-semibold">ITBIS:</span>
                         <span className="text-lg font-semibold text-dark-DEFAULT">{formatCurrency(totales.tax, currency)}</span>
@@ -575,6 +1018,16 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                         <div className="flex justify-between items-center text-red-600">
                           <span className="font-semibold">Descuento ({parseFloat(formData.discount_percent).toFixed(2)}%):</span>
                           <span className="text-lg font-semibold">-{formatCurrency(totales.discount, currency)}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between items-center">
+                        <span className="text-dark-light font-semibold">Total bruto:</span>
+                        <span className="text-lg font-semibold text-dark-DEFAULT">{formatCurrency(totales.grossTotal, currency)}</span>
+                      </div>
+                      {parseFloat(formData.retention_rate || 0) > 0 && (
+                        <div className="flex justify-between items-center text-sky-700">
+                          <span className="font-semibold">Retencion ({parseFloat(formData.retention_rate).toFixed(2)}%):</span>
+                          <span className="text-lg font-semibold">-{formatCurrency(totales.retention, currency)}</span>
                         </div>
                       )}
                       <div className="border-t-2 border-primary-500 pt-3">
@@ -600,28 +1053,285 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     </div>
                     <div>
                       <label className="block text-sm font-semibold text-dark-light mb-2">
-                        <FileText className="inline h-4 w-4 mr-1" />Términos y Condiciones
+                        <FileText className="inline h-4 w-4 mr-1" />Condiciones adicionales
                       </label>
-                      <textarea name="terms" value={formData.terms} onChange={handleChange} rows={3}
-                        placeholder="Pago a 30 días..."
+                      <textarea name="terms_additional" value={formData.terms_additional} onChange={handleChange} rows={3}
+                        placeholder="Ejemplo: después del vencimiento no se aceptan ajustes sin aprobación."
                         className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
                     </div>
                   </div>
                 )}
 
                 {/* Ver factura existente */}
-                {modo === 'ver' && factura && (
+                {modo === 'ver' && currentFactura && (
                   <div className="space-y-4">
-                    {factura.notes && (
+                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                      <div className="rounded-2xl border border-primary-500/20 bg-primary-50 p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Condición de pago</p>
+                        <p className="mt-2 text-sm font-bold text-dark-DEFAULT">
+                          {currentPaymentTermsDays <= 0 ? 'Pago inmediato' : `${currentPaymentTermsDays} días calendario`}
+                        </p>
+                        <p className="mt-2 text-sm leading-6 text-dark-light">
+                          {describePaymentCondition(currentPaymentTermsDays)}
+                        </p>
+                        <p className="mt-2 text-sm leading-6 text-dark-light">
+                          {describeOverduePolicy(currentOverduePolicy)}
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl border border-secondary-300 bg-white p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Entrega por correo</p>
+                            <p className="mt-2 text-sm font-bold text-dark-DEFAULT">
+                              {currentFactura.customers?.email || 'Cliente sin correo registrado'}
+                            </p>
+                            <p className="mt-2 text-sm leading-6 text-dark-light">
+                              Reenvía la factura con su PDF y los términos activos de esta emisión.
+                            </p>
+                          </div>
+                          {canSendInvoiceEmail ? (
+                            <button
+                              type="button"
+                              onClick={handleSendInvoiceEmail}
+                              disabled={sendingEmail || !currentFactura.customers?.email}
+                              className="inline-flex items-center gap-2 rounded-xl border border-primary-500/30 bg-primary-50 px-4 py-2.5 text-sm font-bold text-dark-DEFAULT transition hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Mail className="h-4 w-4" />
+                              <span>{sendingEmail ? 'Enviando...' : 'Enviar factura'}</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-secondary-300 bg-white p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Verificacion publica</p>
+                        <p className="mt-2 text-sm font-bold text-dark-DEFAULT">
+                          {currentFactura.verification_code || 'Codigo no disponible'}
+                        </p>
+                        <p className="mt-2 text-sm leading-6 text-dark-light">
+                          Este es el mismo enlace que usa el QR del PDF y el correo de entrega. Si Stripe esta activo, aqui mismo el cliente tambien puede pagar online.
+                        </p>
+                        {currentFactura.verification_url ? (
+                          <a
+                            href={currentFactura.verification_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-3 inline-flex break-all text-sm font-semibold text-primary-700 hover:text-primary-800"
+                          >
+                            {currentFactura.verification_url}
+                          </a>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+                      <div className="rounded-2xl border border-primary-500/20 bg-primary-50 p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Total original</p>
+                        <p className="mt-2 text-xl font-bold text-dark-DEFAULT">{formatCurrency(originalTotal, currency)}</p>
+                      </div>
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-700">Notas de credito</p>
+                        <p className="mt-2 text-xl font-bold text-amber-700">{formatCurrency(creditNotesTotal, currency)}</p>
+                      </div>
+                      <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-sky-700">Notas de debito</p>
+                        <p className="mt-2 text-xl font-bold text-sky-700">{formatCurrency(debitNotesTotal, currency)}</p>
+                      </div>
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">Total neto</p>
+                        <p className="mt-2 text-xl font-bold text-emerald-700">{formatCurrency(netTotal, currency)}</p>
+                      </div>
+                      <div className="rounded-2xl border border-secondary-300 bg-white p-4">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-dark-light">Pendiente actual</p>
+                        <p className="mt-2 text-xl font-bold text-dark-DEFAULT">{formatCurrency(pendingBalance, currency)}</p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border-2 border-secondary-200 bg-secondary-50 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-bold text-dark-DEFAULT">Ajustes asociados</p>
+                          <p className="text-sm text-dark-light">
+                            Creditos y debitos aplicados a esta factura para reflejar su balance real.
+                          </p>
+                        </div>
+                        <span className="rounded-full border border-secondary-300 bg-white px-3 py-1 text-xs font-bold text-dark-light">
+                          {adjustmentNotes.length} registradas
+                        </span>
+                      </div>
+
+                      {adjustmentNotes.length === 0 ? (
+                        <div className="mt-4 rounded-2xl border border-dashed border-secondary-300 bg-white px-4 py-6 text-sm text-dark-light">
+                          Esta factura todavia no tiene notas de ajuste.
+                        </div>
+                      ) : (
+                        <div className="mt-4 space-y-3">
+                          {adjustmentNotes.map((note) => {
+                            const isDebit = note.note_type === 'debito'
+                            const NoteIcon = isDebit ? ArrowUpRight : ArrowDownRight
+                            const amountClass = isDebit ? 'text-sky-700' : 'text-amber-700'
+                            const badgeClass = isDebit
+                              ? 'border-sky-200 bg-sky-50 text-sky-700'
+                              : 'border-amber-200 bg-amber-50 text-amber-700'
+
+                            return (
+                              <div key={note.id} className="rounded-2xl border border-secondary-300 bg-white p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <p className="font-bold text-dark-DEFAULT">{note.note_number || `Nota #${note.id}`}</p>
+                                      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${badgeClass}`}>
+                                        <NoteIcon className="h-3.5 w-3.5" />
+                                        <span>{isDebit ? 'Debito' : 'Credito'}</span>
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-sm text-dark-light">{note.reason || 'Sin motivo'}</p>
+                                    {note.description ? (
+                                      <p className="mt-2 text-sm text-dark-light">{note.description}</p>
+                                    ) : null}
+                                  </div>
+                                  <div className="text-right">
+                                    <p className={`font-bold ${amountClass}`}>
+                                      {formatCurrency(note.display_amount ?? Math.abs(note.amount || 0), currency)}
+                                    </p>
+                                    {note.created_at ? (
+                                      <p className="mt-1 text-xs text-dark-light">
+                                        {new Date(note.created_at).toLocaleString('es-DO')}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {canManageAdjustmentNotes ? (
+                      <div className="rounded-2xl border-2 border-primary-500/20 bg-primary-50 p-4">
+                        <div className="mb-4">
+                          <p className="text-base font-bold text-dark-DEFAULT">Emitir ajuste</p>
+                          <p className="text-sm text-dark-light">
+                            Usa una nota de credito para reducir el balance o una nota de debito para incrementarlo.
+                          </p>
+                        </div>
+
+                        <div className="space-y-4">
+                          <div className="grid gap-4 md:grid-cols-3">
+                            <div>
+                              <label className="mb-2 block text-sm font-semibold text-dark-light">Tipo</label>
+                              <select
+                                name="note_type"
+                                value={creditNoteForm.note_type}
+                                onChange={handleCreditNoteChange}
+                                className="w-full rounded-lg border-2 border-secondary-300 px-4 py-2 focus:border-primary-500 focus:outline-none"
+                              >
+                                <option value="credito" disabled={pendingBalance <= 0}>Nota de credito</option>
+                                <option value="debito">Nota de debito</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="mb-2 block text-sm font-semibold text-dark-light">Monto</label>
+                              <input
+                                type="number"
+                                name="amount"
+                                value={creditNoteForm.amount}
+                                onChange={handleCreditNoteChange}
+                                min="0.01"
+                                max={isCreditAdjustment && pendingBalance > 0 ? pendingBalance : undefined}
+                                step="0.01"
+                                placeholder="0.00"
+                                className="w-full rounded-lg border-2 border-secondary-300 px-4 py-2 focus:border-primary-500 focus:outline-none"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-2 block text-sm font-semibold text-dark-light">Motivo</label>
+                              <input
+                                type="text"
+                                name="reason"
+                                value={creditNoteForm.reason}
+                                onChange={handleCreditNoteChange}
+                                placeholder="Ajuste comercial, cargo extra, devolucion..."
+                                className="w-full rounded-lg border-2 border-secondary-300 px-4 py-2 focus:border-primary-500 focus:outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl border border-secondary-300 bg-white px-4 py-3 text-sm text-dark-light">
+                            {isCreditAdjustment
+                              ? `Disponible para credito: ${formatCurrency(pendingBalance, currency)}.`
+                              : 'La nota de debito incrementa el balance pendiente de la factura.'}
+                          </div>
+
+                          <div>
+                            <label className="mb-2 block text-sm font-semibold text-dark-light">Descripcion</label>
+                            <textarea
+                              name="description"
+                              rows={3}
+                              value={creditNoteForm.description}
+                              onChange={handleCreditNoteChange}
+                              placeholder="Detalle opcional para dejar trazabilidad del ajuste."
+                              className="w-full rounded-lg border-2 border-secondary-300 px-4 py-2 focus:border-primary-500 focus:outline-none"
+                            />
+                          </div>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={handleCreateCreditNote}
+                              disabled={creditNoteLoading}
+                              className="inline-flex items-center gap-2 rounded-lg bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Save className="h-4 w-4" />
+                              <span>{creditNoteLoading ? 'Emitiendo...' : adjustmentFormSubmitLabel}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {(currentFactura.audit_history || []).length > 0 ? (
+                      <div className="rounded-2xl border border-secondary-300 bg-white p-4">
+                        <div className="flex items-center gap-2">
+                          <History className="h-4 w-4 text-primary-500" />
+                          <div>
+                            <p className="text-sm font-bold text-dark-DEFAULT">Historial de auditoria</p>
+                            <p className="text-sm text-dark-light">Eventos clave registrados sobre esta factura.</p>
+                          </div>
+                        </div>
+                        <div className="mt-4 space-y-3">
+                          {(currentFactura.audit_history || []).map((entry) => {
+                            const actorName = [entry.users?.first_name, entry.users?.last_name].filter(Boolean).join(' ') || entry.users?.email || 'Sistema'
+                            return (
+                              <div key={`${entry.id}-${entry.created_at}`} className="rounded-xl border border-secondary-300 bg-secondary-50 p-3">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <p className="font-semibold text-dark-DEFAULT">{entry.description || 'Evento registrado'}</p>
+                                    <p className="mt-1 text-xs uppercase tracking-wide text-dark-light">{entry.action || 'evento'} ? {actorName}</p>
+                                  </div>
+                                  {entry.created_at ? (
+                                    <p className="text-xs text-dark-light">{new Date(entry.created_at).toLocaleString('es-DO')}</p>
+                                  ) : null}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {currentFactura.notes && (
                       <div>
                         <label className="block text-sm font-semibold text-dark-light mb-2">Notas:</label>
-                        <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{factura.notes}</p>
+                        <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{currentFactura.notes}</p>
                       </div>
                     )}
-                    {factura.terms && (
+                    {currentFactura.terms && (
                       <div>
-                        <label className="block text-sm font-semibold text-dark-light mb-2">Términos:</label>
-                        <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{factura.terms}</p>
+                        <label className="block text-sm font-semibold text-dark-light mb-2">Términos y condiciones:</label>
+                        <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{currentFactura.terms}</p>
                       </div>
                     )}
                   </div>
@@ -651,3 +1361,4 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     </div>
   )
 }
+

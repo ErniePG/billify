@@ -12,9 +12,19 @@ from typing import Any
 from postgrest.exceptions import APIError
 
 from app.core.supabase import get_supabase_client
+from app.models.CompanySetting import CompanySetting
 from app.models.Payment import Payment
 from app.services.AuditService import AuditService
-from app.utils.constants import CompanyRoles, InvoiceStatus, PaymentMethods
+from app.services.EmailService import EmailService
+from app.utils.adjustment_notes import empty_adjustment_summary, summarize_adjustment_notes
+from app.utils.billing_profiles import convert_to_base, normalize_currency, normalize_exchange_rates
+from app.utils.company_permissions import CompanyPermissionService
+from app.utils.constants import AuditActions, InvoiceStatus, PaymentMethods
+from app.utils.invoice_terms import (
+    AUTO_CANCEL_REASON,
+    InvoiceOverduePolicies,
+    resolve_invoice_status,
+)
 
 TWO_DECIMALS = Decimal('0.01')
 
@@ -214,47 +224,29 @@ class PaymentAccessService:
 
     def __init__(self, supabase: Any) -> None:
         self.supabase = supabase
-
-    def get_membership(self, user_id: str, company_id: int) -> dict[str, Any] | None:
-        """
-        Retorna la membresia del usuario en una empresa.
-        """
-        result = (
-            self.supabase.table('company_users')
-            .select('id, company_role, is_owner')
-            .eq('user_id', user_id)
-            .eq('company_id', company_id)
-            .execute()
-        )
-        return result.data[0] if result.data else None
+        self.permissions = CompanyPermissionService(supabase)
 
     def ensure_company_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
         """
         Verifica acceso de lectura a la empresa.
         """
-        if user.get('is_super_admin'):
-            return None
-
-        membership = self.get_membership(str(user['id']), company_id)
-        if not membership:
-            raise PermissionError('You do not have access to this company')
-
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'view_payments',
+            'You do not have access to payments in this company',
+        )
 
     def ensure_write_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
         """
         Verifica acceso suficiente para registrar pagos.
         """
-        membership = self.ensure_company_access(user, company_id)
-
-        if user.get('is_super_admin'):
-            return membership
-
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.PAYMENT_ROLES:
-            raise PermissionError('You do not have permission to register payments')
-
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_payments',
+            'You do not have permission to register payments',
+        )
 
 
 class PaymentService:
@@ -265,7 +257,9 @@ class PaymentService:
     def __init__(self) -> None:
         self.supabase = get_supabase_client()
         self.payment_model = Payment()
+        self.company_setting_model = CompanySetting()
         self.audit_service = AuditService()
+        self.email_service = EmailService()
         self.validator = PaymentValidationService()
         self.access = PaymentAccessService(self.supabase)
 
@@ -278,7 +272,8 @@ class PaymentService:
             .select(
                 '''
                 id, company_id, customer_id, invoice_number,
-                total, status, issue_date, due_date
+                currency, base_currency, exchange_rate, gross_total,
+                total, total_base, status, issue_date, due_date, overdue_policy
                 '''
             )
             .eq('id', invoice_id)
@@ -297,7 +292,7 @@ class PaymentService:
         """
         result = (
             self.supabase.table('customers')
-            .select('id, company_id, name, is_active')
+            .select('id, company_id, name, email, phone, notes, is_active')
             .eq('id', customer_id)
             .single()
             .execute()
@@ -308,21 +303,120 @@ class PaymentService:
 
         return result.data
 
-    def _calculate_invoice_status(self, invoice_total: Decimal, total_paid: Decimal) -> str:
+    def _get_company_settings(self, company_id: int) -> dict[str, Any]:
+        """
+        Retorna configuracion operativa y de correo de la empresa.
+        """
+        defaults = {
+            'currency': 'RD$',
+            'supported_currencies': ['RD$'],
+            'exchange_rates': {},
+            'email_reply_to': '',
+            'email_cc': '',
+            'email_signature': '',
+            'send_payment_receipt': True,
+            'company_name': 'Empresa',
+            'company_email': '',
+        }
+
+        try:
+            settings = self.company_setting_model.get_by_company_id(company_id) or {}
+        except Exception as error:
+            print(f'Warning loading company settings for payment email: {error}')
+            settings = {}
+
+        try:
+            company_result = (
+                self.supabase.table('companies')
+                .select('legal_name, email')
+                .eq('id', company_id)
+                .single()
+                .execute()
+            )
+            company = company_result.data or {}
+        except Exception as error:
+            print(f'Warning loading company summary for payment email: {error}')
+            company = {}
+
+        merged = {
+            **defaults,
+            **settings,
+            'company_name': company.get('legal_name') or defaults['company_name'],
+            'company_email': company.get('email') or defaults['company_email'],
+        }
+        merged['currency'] = normalize_currency(merged.get('currency'), defaults['currency'])
+        merged['exchange_rates'] = normalize_exchange_rates(
+            merged.get('exchange_rates'),
+            merged['currency'],
+            merged.get('supported_currencies') or [merged['currency']],
+        )
+        return merged
+
+    def _convert_amount_to_invoice_base(self, amount: Any, invoice: dict[str, Any]) -> Decimal:
+        invoice_currency = normalize_currency(invoice.get('currency'), 'RD$')
+        base_currency = normalize_currency(invoice.get('base_currency'), invoice_currency)
+        exchange_rate = _to_decimal(invoice.get('exchange_rate') or 1)
+
+        if invoice_currency == base_currency:
+            return _quantize(amount)
+
+        return _quantize(_to_decimal(amount) * exchange_rate)
+
+    def _get_applied_base_totals_by_invoice_ids(self, invoice_ids: list[int]) -> dict[int, Decimal]:
+        return self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids, amount_field='amount_base')
+
+    def _get_adjustment_summaries_by_invoice_ids(self, invoice_ids: list[int]) -> dict[int, dict[str, Decimal]]:
+        if not invoice_ids:
+            return {}
+
+        result = (
+            self.supabase.table('credit_notes')
+            .select('invoice_id, amount')
+            .in_('invoice_id', invoice_ids)
+            .execute()
+        )
+
+        return summarize_adjustment_notes(result.data or [], _to_decimal)
+
+    def _get_credit_note_totals_by_invoice_ids(self, invoice_ids: list[int]) -> dict[int, Decimal]:
+        adjustment_summaries = self._get_adjustment_summaries_by_invoice_ids(invoice_ids)
+        return {
+            invoice_id: summary['signed_total']
+            for invoice_id, summary in adjustment_summaries.items()
+        }
+
+    def _get_effective_invoice_total(self, invoice: dict[str, Any], adjustment_summaries: dict[int, dict[str, Decimal]]) -> Decimal:
+        invoice_id = int(invoice['id'])
+        original_total = _to_decimal(invoice.get('total'))
+        adjustment_summary = adjustment_summaries.get(invoice_id, empty_adjustment_summary())
+        return max(original_total - adjustment_summary['signed_total'], Decimal('0'))
+
+    def _calculate_invoice_status(
+        self,
+        invoice_total: Decimal,
+        total_paid: Decimal,
+        due_date: Any = None,
+        overdue_policy: str | None = None,
+    ) -> str:
         """
         Determina el estado correcto de la factura despues del pago.
         """
-        if total_paid >= invoice_total:
-            return InvoiceStatus.PAID
-        if total_paid > 0:
-            return InvoiceStatus.PARTIAL
-        return InvoiceStatus.PENDING
+        return resolve_invoice_status(
+            invoice_total,
+            total_paid,
+            due_date,
+            overdue_policy=overdue_policy or InvoiceOverduePolicies.MARK_OVERDUE,
+        )
 
-    def _update_invoice_status(self, invoice_id: int, new_status: str) -> None:
+    def _update_invoice_status(self, invoice_id: int, new_status: str, invoice: dict[str, Any] | None = None) -> None:
         """
         Actualiza el estado de la factura.
         """
-        self.supabase.table('invoices').update({'status': new_status}).eq('id', invoice_id).execute()
+        payload = {'status': new_status}
+        if new_status == InvoiceStatus.VOIDED and invoice and invoice.get('status') != InvoiceStatus.VOIDED:
+            payload['void_reason'] = invoice.get('void_reason') or AUTO_CANCEL_REASON
+            payload['void_date'] = datetime.now().isoformat()
+        self.supabase.table('invoices').update(payload).eq('id', invoice_id).execute()
 
     def _refresh_customer_balance(self, company_id: int, customer_id: int) -> float:
         """
@@ -340,13 +434,29 @@ class PaymentService:
         invoices = invoices_result.data or []
         invoice_ids = [int(invoice['id']) for invoice in invoices]
         totals_by_invoice = self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids)
+        totals_by_invoice_base = self._get_applied_base_totals_by_invoice_ids(invoice_ids)
+        adjustment_summaries = self._get_adjustment_summaries_by_invoice_ids(invoice_ids)
 
         outstanding_balance = Decimal('0')
         for invoice in invoices:
-            invoice_total = _to_decimal(invoice.get('total'))
+            invoice_total = self._get_effective_invoice_total(invoice, adjustment_summaries)
             total_paid = totals_by_invoice.get(int(invoice['id']), Decimal('0'))
+            total_paid_base = totals_by_invoice_base.get(int(invoice['id']), Decimal('0'))
+            effective_status = self._calculate_invoice_status(
+                invoice_total,
+                total_paid,
+                invoice.get('due_date'),
+                invoice.get('overdue_policy'),
+            )
+            if effective_status == InvoiceStatus.VOIDED:
+                self._update_invoice_status(int(invoice['id']), effective_status, invoice)
+                continue
             pending_balance = max(invoice_total - total_paid, Decimal('0'))
-            outstanding_balance += pending_balance
+            pending_balance_base = max(
+                self._convert_amount_to_invoice_base(invoice_total, invoice) - total_paid_base,
+                Decimal('0'),
+            )
+            outstanding_balance += pending_balance_base
 
         normalized_balance = float(_quantize(outstanding_balance))
 
@@ -369,27 +479,59 @@ class PaymentService:
         """
         invoice_ids = list({int(payment['invoice_id']) for payment in payments if payment.get('invoice_id')})
         totals_by_invoice = self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids)
+        totals_by_invoice_base = self._get_applied_base_totals_by_invoice_ids(invoice_ids)
+        adjustment_summaries = self._get_adjustment_summaries_by_invoice_ids(invoice_ids)
 
         for payment in payments:
-            invoice = payment.get('invoices') or {}
-            invoice_total = _to_decimal(invoice.get('total'))
-            total_paid = totals_by_invoice.get(int(payment['invoice_id']), Decimal('0'))
+            invoice_id = payment.get('invoice_id')
+            if not invoice_id:
+                payment['invoice_pending_balance'] = 0.0
+                payment['invoice_credit_notes_total'] = 0.0
+                payment['invoice_debit_notes_total'] = 0.0
+                payment['invoice_net_total'] = 0.0
+                payment['invoice_net_total_base'] = float(_quantize(payment.get('amount_base') or payment.get('amount') or 0))
+                payment['invoice_currency'] = payment.get('currency') or 'RD$'
+                payment['invoice_base_currency'] = payment.get('base_currency') or payment['invoice_currency']
+                payment['invoice_total_paid_base'] = float(_quantize(payment.get('amount_base') or payment.get('amount') or 0))
+                payment['invoice_pending_balance_base'] = 0.0
+                continue
+
+            invoice_id = int(invoice_id)
+            invoice = payment.get('invoices') or {'id': invoice_id, 'total': 0}
+            adjustment_summary = adjustment_summaries.get(invoice_id, empty_adjustment_summary())
+            invoice_total = self._get_effective_invoice_total(invoice, adjustment_summaries)
+            invoice_total_base = self._convert_amount_to_invoice_base(invoice_total, invoice)
+            total_paid = totals_by_invoice.get(invoice_id, Decimal('0'))
+            total_paid_base = totals_by_invoice_base.get(invoice_id, Decimal('0'))
             pending_balance = max(invoice_total - total_paid, Decimal('0'))
+            pending_balance_base = max(invoice_total_base - total_paid_base, Decimal('0'))
+
             payment['invoice_pending_balance'] = float(_quantize(pending_balance))
+            payment['invoice_pending_balance_base'] = float(_quantize(pending_balance_base))
+            payment['invoice_credit_notes_total'] = float(_quantize(adjustment_summary['credit_total']))
+            payment['invoice_debit_notes_total'] = float(_quantize(adjustment_summary['debit_total']))
+            payment['invoice_net_total'] = float(_quantize(invoice_total))
+            payment['invoice_net_total_base'] = float(_quantize(invoice_total_base))
+            payment['invoice_total_paid_base'] = float(_quantize(total_paid_base))
+            payment['invoice_currency'] = invoice.get('currency') or payment.get('currency') or 'RD$'
+            payment['invoice_base_currency'] = (
+                invoice.get('base_currency')
+                or payment.get('invoice_base_currency')
+                or payment.get('base_currency')
+                or payment['invoice_currency']
+            )
 
         return payments
 
     def _get_receivables_for_company(self, company_id: int) -> list[dict[str, Any]]:
-        """
-        Retorna las cuentas por cobrar calculadas dinamicamente.
-        """
         result = (
             self.supabase.table('invoices')
             .select(
                 '''
                 id, company_id, customer_id, invoice_number,
-                issue_date, due_date, total, status,
-                customers:customer_id(id, name, id_number, email, phone)
+                issue_date, due_date, currency, base_currency, exchange_rate,
+                gross_total, total, total_base, status, overdue_policy,
+                customers:customer_id(id, name, id_number, email, phone, notes)
                 '''
             )
             .eq('company_id', company_id)
@@ -402,13 +544,29 @@ class PaymentService:
         invoices = result.data or []
         invoice_ids = [int(invoice['id']) for invoice in invoices]
         totals_by_invoice = self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids)
+        totals_by_invoice_base = self._get_applied_base_totals_by_invoice_ids(invoice_ids)
+        adjustment_summaries = self._get_adjustment_summaries_by_invoice_ids(invoice_ids)
         today = date.today()
 
         receivables: list[dict[str, Any]] = []
         for invoice in invoices:
-            invoice_total = _to_decimal(invoice.get('total'))
-            total_paid = totals_by_invoice.get(int(invoice['id']), Decimal('0'))
+            invoice_id = int(invoice['id'])
+            adjustment_summary = adjustment_summaries.get(invoice_id, empty_adjustment_summary())
+            invoice_total = self._get_effective_invoice_total(invoice, adjustment_summaries)
+            invoice_total_base = self._convert_amount_to_invoice_base(invoice_total, invoice)
+            total_paid = totals_by_invoice.get(invoice_id, Decimal('0'))
+            total_paid_base = totals_by_invoice_base.get(invoice_id, Decimal('0'))
+            effective_status = self._calculate_invoice_status(
+                invoice_total,
+                total_paid,
+                invoice.get('due_date'),
+                invoice.get('overdue_policy'),
+            )
+            if effective_status == InvoiceStatus.VOIDED:
+                self._update_invoice_status(invoice_id, effective_status, invoice)
+                continue
             pending_balance = max(invoice_total - total_paid, Decimal('0'))
+            pending_balance_base = max(invoice_total_base - total_paid_base, Decimal('0'))
 
             if pending_balance <= 0:
                 continue
@@ -423,8 +581,16 @@ class PaymentService:
             receivables.append(
                 {
                     **invoice,
+                    'credit_notes_total': float(_quantize(adjustment_summary['credit_total'])),
+                    'debit_notes_total': float(_quantize(adjustment_summary['debit_total'])),
+                    'net_total': float(_quantize(invoice_total)),
+                    'net_total_base': float(_quantize(invoice_total_base)),
+                    'currency': invoice.get('currency') or 'RD$',
+                    'base_currency': invoice.get('base_currency') or invoice.get('currency') or 'RD$',
                     'total_paid': float(_quantize(total_paid)),
+                    'total_paid_base': float(_quantize(total_paid_base)),
                     'pending_balance': float(_quantize(pending_balance)),
+                    'pending_balance_base': float(_quantize(pending_balance_base)),
                     'days_overdue': days_overdue,
                 }
             )
@@ -447,7 +613,7 @@ class PaymentService:
             filters.company_id = int(invoice['company_id'])
 
         assert filters.company_id is not None
-        self.access.ensure_write_access(user, filters.company_id)
+        self.access.ensure_company_access(user, filters.company_id)
 
         payments = self.payment_model.get_by_company(filters.company_id, filters.to_model_filters())
         return self._attach_pending_balances(payments)
@@ -460,7 +626,7 @@ class PaymentService:
         if not payment:
             raise ValueError('Payment not found')
 
-        self.access.ensure_write_access(user, int(payment['company_id']))
+        self.access.ensure_company_access(user, int(payment['company_id']))
         enriched = self._attach_pending_balances([payment])
         return enriched[0]
 
@@ -475,10 +641,21 @@ class PaymentService:
         """
         payload = self.validator.build_create_payload(raw_data)
         self.access.ensure_write_access(user, payload.company_id)
+        company_settings = self._get_company_settings(payload.company_id)
 
         invoice = self._get_invoice(payload.invoice_id)
         if int(invoice['company_id']) != payload.company_id:
             raise ValueError('Invoice does not belong to the provided company')
+
+        effective_invoice_status = self._calculate_invoice_status(
+            self._get_effective_invoice_total(invoice, self._get_adjustment_summaries_by_invoice_ids([payload.invoice_id])),
+            self.payment_model.get_total_applied_for_invoice(payload.invoice_id),
+            invoice.get('due_date'),
+            invoice.get('overdue_policy'),
+        )
+        if effective_invoice_status != invoice.get('status'):
+            self._update_invoice_status(payload.invoice_id, effective_invoice_status, invoice)
+            invoice['status'] = effective_invoice_status
 
         if invoice['status'] not in InvoiceStatus.PAYABLE:
             raise ValueError('This invoice cannot receive more payments')
@@ -497,7 +674,8 @@ class PaymentService:
             raise ValueError('Customer is inactive')
 
         total_paid = self.payment_model.get_total_applied_for_invoice(payload.invoice_id)
-        invoice_total = _to_decimal(invoice.get('total'))
+        adjustment_summaries = self._get_adjustment_summaries_by_invoice_ids([payload.invoice_id])
+        invoice_total = self._get_effective_invoice_total(invoice, adjustment_summaries)
         pending_balance = max(invoice_total - total_paid, Decimal('0'))
 
         if pending_balance <= 0:
@@ -514,6 +692,10 @@ class PaymentService:
                 'customer_id': invoice_customer_id,
                 'invoice_id': payload.invoice_id,
                 'amount': float(payload.amount),
+                'currency': invoice.get('currency') or company_settings.get('currency', 'RD$'),
+                'base_currency': invoice.get('base_currency') or company_settings.get('currency', 'RD$'),
+                'exchange_rate': float(invoice.get('exchange_rate') or 1),
+                'amount_base': float(self._convert_amount_to_invoice_base(payload.amount, invoice)),
                 'payment_method': payload.payment_method,
                 'payment_reference': payload.payment_reference,
                 'payment_date': payload.payment_date,
@@ -527,8 +709,13 @@ class PaymentService:
             raise RuntimeError('Error creating payment')
 
         new_total_paid = total_paid + payload.amount
-        new_status = self._calculate_invoice_status(invoice_total, new_total_paid)
-        self._update_invoice_status(payload.invoice_id, new_status)
+        new_status = self._calculate_invoice_status(
+            invoice_total,
+            new_total_paid,
+            invoice.get('due_date'),
+            invoice.get('overdue_policy'),
+        )
+        self._update_invoice_status(payload.invoice_id, new_status, invoice)
         self._refresh_customer_balance(payload.company_id, invoice_customer_id)
 
         audit_context = context or PaymentRequestContext()
@@ -537,7 +724,7 @@ class PaymentService:
             user_id=user['id'],
             action='pay',
             description=(
-                f'Payment of RD$ {float(payload.amount):,.2f} via '
+                f'Payment of {invoice.get("currency") or company_settings.get("currency", "RD$")} {float(payload.amount):,.2f} via '
                 f'{payload.payment_method} applied to {invoice["invoice_number"]}'
             ),
             new_data={
@@ -550,20 +737,143 @@ class PaymentService:
             user_agent=audit_context.user_agent,
         )
 
-        return self.get_payment(user, int(payment['id']))
+        payment_response = self.get_payment(user, int(payment['id']))
+        payment_response['email_delivery'] = {
+            'attempted': False,
+            'sent': False,
+            'error': None,
+        }
+
+        customer_email = ((payment_response.get('customers') or {}).get('email') or '').strip()
+        should_send_receipt = bool(company_settings.get('send_payment_receipt')) and bool(customer_email)
+
+        if should_send_receipt:
+            payment_response['email_delivery']['attempted'] = True
+            try:
+                self.email_service.send_payment_receipt(payment_response, settings=company_settings)
+                payment_response['email_delivery']['sent'] = True
+                self.audit_service.log(
+                    invoice_id=payload.invoice_id,
+                    user_id=user['id'],
+                    action='send_email',
+                    description=(
+                        f'Payment receipt sent to {customer_email} '
+                        f'for {invoice["invoice_number"]}'
+                    ),
+                    new_data={
+                        'payment_id': payment['id'],
+                        'recipient': customer_email,
+                        'email_type': 'payment_receipt',
+                    },
+                    ip_address=audit_context.ip_address,
+                    user_agent=audit_context.user_agent,
+                )
+            except Exception as error:
+                payment_response['email_delivery']['error'] = str(error)
+                print(f'Warning sending payment receipt for payment {payment["id"]}: {error}')
+                self.audit_service.log(
+                    invoice_id=payload.invoice_id,
+                    user_id=user['id'],
+                    action='email_failed',
+                    description=(
+                        f'Payment receipt delivery failed for {invoice["invoice_number"]}: '
+                        f'{error}'
+                    ),
+                    new_data={
+                        'payment_id': payment['id'],
+                        'recipient': customer_email,
+                        'email_type': 'payment_receipt',
+                    },
+                    ip_address=audit_context.ip_address,
+                    user_agent=audit_context.user_agent,
+                )
+
+        return payment_response
 
     def get_receivables(self, user: dict[str, Any], company_id: int) -> list[dict[str, Any]]:
         """
         Retorna las facturas con balance pendiente por cobrar.
         """
-        self.access.ensure_write_access(user, company_id)
+        self.access.ensure_company_access(user, company_id)
         return self._get_receivables_for_company(company_id)
+
+    def send_receivable_reminder(
+        self,
+        user: dict[str, Any],
+        invoice_id: int,
+        context: PaymentRequestContext | None = None,
+    ) -> dict[str, Any]:
+        audit_context = context or PaymentRequestContext()
+        invoice = self._get_invoice(invoice_id)
+        company_id = int(invoice['company_id'])
+        self.access.ensure_write_access(user, company_id)
+
+        receivable = next(
+            (item for item in self._get_receivables_for_company(company_id) if int(item['id']) == int(invoice_id)),
+            None,
+        )
+        if not receivable:
+            raise ValueError('Invoice does not have a pending balance available for reminder')
+
+        customer = receivable.get('customers') or {}
+        customer_email = str(customer.get('email') or '').strip()
+        if not customer_email:
+            raise ValueError('Customer does not have an email address')
+
+        try:
+            delivery = self.email_service.send_payment_reminder(
+                receivable,
+                customer_email,
+                receivable.get('days_overdue') or 0,
+            )
+            self.audit_service.log(
+                invoice_id=invoice_id,
+                user_id=user['id'],
+                action=AuditActions.SEND_REMINDER,
+                description=f'Payment reminder sent for {receivable.get("invoice_number", invoice_id)}',
+                new_data={
+                    'recipient': customer_email,
+                    'days_overdue': receivable.get('days_overdue') or 0,
+                    'pending_balance': receivable.get('pending_balance') or 0,
+                    'email_type': 'payment_reminder',
+                },
+                ip_address=audit_context.ip_address,
+                user_agent=audit_context.user_agent,
+            )
+        except Exception as error:
+            self.audit_service.log(
+                invoice_id=invoice_id,
+                user_id=user['id'],
+                action=AuditActions.EMAIL_FAILED,
+                description=(
+                    f'Payment reminder delivery failed for '
+                    f'{receivable.get("invoice_number", invoice_id)}: {error}'
+                ),
+                new_data={
+                    'recipient': customer_email,
+                    'email_type': 'payment_reminder',
+                },
+                ip_address=audit_context.ip_address,
+                user_agent=audit_context.user_agent,
+            )
+            raise
+
+        return {
+            'sent': True,
+            'invoice_id': invoice_id,
+            'sent_to': customer_email,
+            'days_overdue': receivable.get('days_overdue') or 0,
+            'pending_balance': receivable.get('pending_balance') or 0,
+            'delivery': delivery,
+        }
 
     def get_stats(self, user: dict[str, Any], company_id: int) -> dict[str, Any]:
         """
         Calcula estadisticas resumidas del modulo de pagos.
         """
-        self.access.ensure_write_access(user, company_id)
+        self.access.ensure_company_access(user, company_id)
+        company_settings = self._get_company_settings(company_id)
+        base_currency = normalize_currency(company_settings.get('currency'), 'RD$')
 
         payments = self.payment_model.get_by_company(
             company_id,
@@ -571,7 +881,7 @@ class PaymentService:
         )
 
         total_collected = sum(
-            (_to_decimal(payment.get('amount')) for payment in payments),
+            (_to_decimal(payment.get('amount_base') or payment.get('amount')) for payment in payments),
             Decimal('0'),
         )
         today_iso = date.today().isoformat()
@@ -588,7 +898,7 @@ class PaymentService:
 
         receivables = self._get_receivables_for_company(company_id)
         outstanding_balance = sum(
-            (_to_decimal(item.get('pending_balance')) for item in receivables),
+            (_to_decimal(item.get('pending_balance_base') or item.get('pending_balance')) for item in receivables),
             Decimal('0'),
         )
 
@@ -596,7 +906,7 @@ class PaymentService:
         for method in PaymentMethods.ALL:
             method_total = sum(
                 (
-                    _to_decimal(payment.get('amount'))
+                    _to_decimal(payment.get('amount_base') or payment.get('amount'))
                     for payment in payments
                     if payment.get('payment_method') == method
                 ),
@@ -628,7 +938,7 @@ class PaymentService:
             'payments_today_total': float(
                 _quantize(
                     sum(
-                        (_to_decimal(payment.get('amount')) for payment in payments_today),
+                        (_to_decimal(payment.get('amount_base') or payment.get('amount')) for payment in payments_today),
                         Decimal('0'),
                     )
                 )
@@ -636,7 +946,7 @@ class PaymentService:
             'payments_this_month_total': float(
                 _quantize(
                     sum(
-                        (_to_decimal(payment.get('amount')) for payment in payments_this_month),
+                        (_to_decimal(payment.get('amount_base') or payment.get('amount')) for payment in payments_this_month),
                         Decimal('0'),
                     )
                 )
@@ -644,5 +954,6 @@ class PaymentService:
             'average_payment': float(_quantize(average_payment)),
             'open_receivables': len(receivables),
             'outstanding_balance': float(_quantize(outstanding_balance)),
+            'summary_currency': base_currency,
             'methods_breakdown': methods_breakdown,
         }

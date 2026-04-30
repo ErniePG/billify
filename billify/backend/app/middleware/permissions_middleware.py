@@ -10,6 +10,7 @@ import httpx
 from flask import jsonify, request
 
 from app.core.supabase import get_supabase_client, reset_supabase_client
+from app.utils.company_permissions import CompanyPermissionService
 
 _TOKEN_CACHE_TTL_SECONDS = 300
 _token_cache = {}
@@ -34,6 +35,50 @@ def _normalize_profile_value(value):
     return value
 
 
+def _split_full_name(value):
+    """Split a full name from OAuth providers into first and last name."""
+
+    normalized_value = _normalize_profile_value(value)
+    if not normalized_value:
+        return None, None
+
+    parts = [part for part in normalized_value.split() if part]
+    if not parts:
+        return None, None
+
+    if len(parts) == 1:
+        return parts[0], None
+
+    return parts[0], ' '.join(parts[1:])
+
+
+def _extract_profile_names(metadata):
+    """Normalize name fields from classic signup metadata and Google OAuth metadata."""
+
+    first_name = _normalize_profile_value(metadata.get('first_name'))
+    last_name = _normalize_profile_value(metadata.get('last_name'))
+
+    if first_name and last_name:
+        return first_name, last_name
+
+    google_first_name = _normalize_profile_value(metadata.get('given_name'))
+    google_last_name = _normalize_profile_value(metadata.get('family_name'))
+
+    if not first_name:
+        first_name = google_first_name
+    if not last_name:
+        last_name = google_last_name
+
+    if first_name and last_name:
+        return first_name, last_name
+
+    derived_first_name, derived_last_name = _split_full_name(
+        metadata.get('full_name') or metadata.get('name')
+    )
+
+    return first_name or derived_first_name, last_name or derived_last_name
+
+
 def _build_profile_from_auth_user(auth_user):
     """Build the minimum public.users payload from auth.users data."""
 
@@ -43,13 +88,16 @@ def _build_profile_from_auth_user(auth_user):
         or {}
     )
     created_at = _read_auth_user_value(auth_user, 'created_at') or datetime.utcnow().isoformat()
+    first_name, last_name = _extract_profile_names(metadata)
 
     profile = {
         'id': str(_read_auth_user_value(auth_user, 'id')),
         'email': _normalize_profile_value(_read_auth_user_value(auth_user, 'email')),
-        'first_name': _normalize_profile_value(metadata.get('first_name')),
-        'last_name': _normalize_profile_value(metadata.get('last_name')),
+        'first_name': first_name,
+        'last_name': last_name,
         'phone': _normalize_profile_value(metadata.get('phone')),
+        'avatar_url': _normalize_profile_value(metadata.get('avatar_url'))
+        or _normalize_profile_value(metadata.get('picture')),
         'is_active': True,
     }
 
@@ -170,6 +218,9 @@ def token_required(f):
 
     @wraps(f)
     def decorated(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return jsonify({'success': True}), 200
+
         token = _normalize_bearer_token()
         if not token:
             return jsonify({'error': 'Token is missing'}), 401
@@ -196,7 +247,7 @@ def token_required(f):
                 'message': 'Supabase auth verification timed out',
             }), 503
         except Exception as error:
-            print(f"❌ Error en token_required: {error}")
+            print(f"ERROR Error en token_required: {error}")
             return jsonify({'error': 'Invalid token', 'message': str(error)}), 401
 
     return decorated
@@ -254,14 +305,14 @@ def admin_required(f):
     return decorated
 
 
-def empresa_admin_required(company_id_param='company_id'):
-    """Check company admin permissions for a specific company."""
+def empresa_admin_required(company_id_param='company_id', permission_key='manage_company'):
+    """Check company-level permissions for a specific company."""
 
     def decorator(f):
         @wraps(f)
         @token_required
         def decorated(*args, **kwargs):
-            supabase = get_supabase_client()
+            permissions = CompanyPermissionService(get_supabase_client())
 
             if _is_super_admin(request.user):
                 return f(*args, **kwargs)
@@ -279,24 +330,22 @@ def empresa_admin_required(company_id_param='company_id'):
                 }), 400
 
             try:
-                result = supabase.rpc(
-                    'is_company_admin',
-                    {
-                        'p_user_id': request.user['id'],
-                        'p_company_id': int(company_id),
-                    },
-                ).execute()
-
-                if not result.data:
-                    return jsonify({
-                        'error': 'Forbidden',
-                        'message': 'You do not have admin permissions in this company',
-                    }), 403
+                permissions.ensure_permission(
+                    request.user,
+                    int(company_id),
+                    permission_key,
+                    'You do not have permission in this company',
+                )
 
                 request.company_id = int(company_id)
                 return f(*args, **kwargs)
+            except PermissionError as error:
+                return jsonify({
+                    'error': 'Forbidden',
+                    'message': str(error),
+                }), 403
             except Exception as error:
-                print(f"❌ Error checking company admin: {error}")
+                print(f"ERROR Error checking company admin: {error}")
                 return jsonify({
                     'error': 'Error checking permissions',
                     'message': str(error),
@@ -350,7 +399,7 @@ def company_member_required(company_id_param='company_id'):
                 request.company_role = result.data[0]['company_role']
                 return f(*args, **kwargs)
             except Exception as error:
-                print(f"❌ Error checking membership: {error}")
+                print(f"ERROR Error checking membership: {error}")
                 return jsonify({
                     'error': 'Error checking permissions',
                     'message': str(error),
@@ -374,7 +423,7 @@ def get_user_companies(user_id):
         )
         return result.data or []
     except Exception as error:
-        print(f"❌ Error getting user companies: {error}")
+        print(f"ERROR Error getting user companies: {error}")
         return []
 
 
@@ -396,5 +445,6 @@ def user_has_role_in_company(user_id, company_id, allowed_roles):
 
         return result.data[0]['company_role'] in allowed_roles
     except Exception as error:
-        print(f"❌ Error checking role: {error}")
+        print(f"ERROR Error checking role: {error}")
         return False
+

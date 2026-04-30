@@ -1,25 +1,25 @@
 # Estado de Requerimientos Billify
 
-Fecha de corte: 2026-04-06
+Fecha de corte: 2026-04-28
 
-Este documento resume el estado funcional actual de Billify con base en la implementación disponible en frontend, backend y SQL del proyecto.
+Este documento resume el estado funcional actual de Billify con base en la implementacion disponible en frontend, backend, pruebas y scripts SQL del proyecto.
 
-## Fuera de alcance por decisión actual
+## Fuera de alcance por decision actual
 
-Los siguientes puntos se consideran retirados o parcialmente retirados del alcance por la decisión actual del proyecto de no seguir con DGII, firma digital, transmisión fiscal ni electrónica fiscal formal:
+Los siguientes puntos se mantienen fuera del alcance actual porque el proyecto no se esta cerrando como plataforma fiscal electronica formal ante DGII:
 
-- RF-07 Emisión de comprobantes fiscales (NCF)
-- RF-11 Envío a DGII o motor fiscal
-- RF-17 Reporte 606/607
-- La parte fiscal/NCF de RF-21 Control de numeraciones/series
+- RF-07 Emision de comprobantes fiscales (NCF)
+- RF-11 Envio a DGII o motor fiscal
+- RF-17 Reporte 606/607 como cumplimiento fiscal oficial
+- La parte fiscal/NCF avanzada de RF-21 Control de numeraciones/series
 
-Si en el futuro vuelven a entrar, conviene tratarlos como un bloque nuevo de trabajo.
+Si en el futuro se retoman, conviene tratarlos como un bloque nuevo y separado.
 
-## Resumen rápido
+## Resumen rapido
 
-- Completos: RF-01, RF-04, RF-05, RF-08, RF-15, RF-18
-- Parciales: RF-02, RF-03, RF-06, RF-10, RF-12, RF-13, RF-14, RF-16, RF-19, RF-20, RF-21, RF-22, RF-23, RF-24, RF-25
-- Pendientes: RF-09
+- Completos dentro del alcance actual: RF-01, RF-02, RF-03, RF-04, RF-05, RF-06, RF-08, RF-09, RF-10, RF-12, RF-13, RF-14, RF-15, RF-16, RF-18, RF-19, RF-20, RF-21, RF-22, RF-23, RF-24, RF-25
+- Parciales: Ninguno
+- Pendientes: Ninguno dentro del bloque funcional actualmente en alcance
 - Fuera de alcance: RF-07, RF-11, RF-17 y la parte fiscal/NCF de RF-21
 
 ## Detalle por requerimiento
@@ -28,104 +28,115 @@ Si en el futuro vuelven a entrar, conviene tratarlos como un bloque nuevo de tra
 Estado: Completo
 
 Notas:
-- Ya se pueden crear empresas con datos principales.
-- El onboarding de usuario nuevo ya empuja a crear empresa cuando todavía no tiene una.
+- Ya se pueden crear empresas con datos principales y branding base.
+- El onboarding empuja a crear empresa cuando el usuario aun no tiene una activa.
 
-### RF-02 Gestión de sucursales
-Estado: Parcial
-
-Notas:
-- Ya existen sucursales y la factura pertenece a una sucursal.
-- Falta validar si toda la parte de serie/almacén asociado y datos fiscales por sucursal está cerrada end-to-end.
-
-### RF-03 Gestión de usuarios y roles
-Estado: Parcial
-
-Notas:
-- Ya existe membresía por empresa, empresa activa global y control de acceso por rol.
-- El `owner` de una empresa puede gestionar equipo y roles.
-- Falta una capa más madura de permisos por módulo configurable desde UI; hoy la matriz está definida en código por rol.
-
-### RF-04 Catálogo de clientes
+### RF-02 Gestion de sucursales
 Estado: Completo
 
 Notas:
-- Ya hay CRUD funcional de clientes por empresa.
-- Se manejan identificación, dirección, contacto y tipo.
+- Existe CRUD operativo de sucursales por empresa.
+- Cada sucursal maneja direccion, telefono, email, almacen, prefijo operativo y secuencia activa.
+- Facturas y catalogos respetan el contexto de sucursal para no mezclar operacion entre sedes.
 
-### RF-05 Catálogo de productos/servicios
+### RF-03 Gestion de usuarios y roles
 Estado: Completo
 
 Notas:
-- Ya hay productos/servicios con código, ITBIS, unidad, precio y control opcional de stock.
+- Existe membresia por empresa, empresa activa global y control de acceso por rol.
+- El owner o admin puede gestionar miembros y roles del equipo.
+- La configuracion ya expone permisos por modulo y por accion desde UI mediante `permission_overrides`, y el backend los aplica al validar acceso.
 
-### RF-06 Gestión de impuestos y retenciones
-Estado: Parcial
+### RF-04 Catalogo de clientes
+Estado: Completo
 
 Notas:
-- Ya existe ITBIS configurable a nivel base y por producto.
-- Faltan retenciones, exenciones y reglas automáticas por cliente/producto de forma más completa.
+- Hay CRUD funcional de clientes por empresa.
+- Se manejan identificacion, contacto, direccion, credito, notas, avatar, retencion y moneda preferida.
 
-### RF-07 Emisión de comprobantes fiscales (NCF)
+### RF-05 Catalogo de productos/servicios
+Estado: Completo
+
+Notas:
+- Hay productos y servicios con codigo, ITBIS, unidad, precio y control opcional de stock.
+- El catalogo opera por sucursal mediante `branch_id`, con validacion en backend y filtrado operativo en UI.
+
+### RF-06 Gestion de impuestos y retenciones
+Estado: Completo
+
+Notas:
+- Existe ITBIS configurable a nivel empresa y por producto.
+- El cliente puede marcarse exento, manejar retencion y preferencia de moneda.
+- La factura calcula base gravada, base exenta, ITBIS, retencion y total neto desde pre-check y persistencia final.
+
+### RF-07 Emision de comprobantes fiscales (NCF)
 Estado: Fuera de alcance
 
 ### RF-08 Factura
 Estado: Completo
 
 Notas:
-- Ya se crean facturas con cliente, sucursal, líneas, descuentos, impuestos y totales.
-- Existe validación operativa básica antes de emitir.
+- Se crean facturas con cliente, sucursal, lineas, descuentos, impuestos y totales.
+- La factura soporta dias de pago, vencimiento calculado, politica al vencerse y moneda operativa.
+- El flujo usa pre-check antes de persistir para mantener consistencia entre UI y backend.
 
-### RF-09 Nota de crédito/débito
-Estado: Pendiente
-
-Notas:
-- No está cerrada como módulo funcional completo.
-
-### RF-10 Anulación controlada
-Estado: Parcial
-
-Notas:
-- Ya existe anulación con motivo y permisos por rol.
-- Falta completar la parte de auditoría fuerte del evento, incluyendo trazabilidad técnica más rica.
-
-### RF-11 Envío a DGII o motor fiscal
-Estado: Fuera de alcance
-
-### RF-12 Validación previa (pre-check)
-Estado: Parcial
-
-Notas:
-- Existen validaciones operativas en frontend y backend.
-- Falta una capa explícita y más completa de pre-check centralizado.
-
-### RF-13 Generación PDF / representación impresa
-Estado: Parcial
-
-Notas:
-- Ya existe PDF con branding, estado, desglose y personalización básica.
-- Falta revisar si QR/UUID y leyendas finales requeridas entran todavía al alcance real del proyecto.
-
-### RF-14 Envío por correo al cliente
-Estado: Parcial
-
-Notas:
-- Ya existen ajustes visuales y de configuración para email.
-- Falta confirmar o terminar el flujo real de envío automático con plantilla editable y adjuntos operando end-to-end.
-
-### RF-15 Pagos y métodos
+### RF-09 Nota de credito/debito
 Estado: Completo
 
 Notas:
-- Ya existe registro de pagos, métodos de pago y flujo de cobro asociado a facturas.
-- El manejo de pagos parciales ya está contemplado a nivel funcional del módulo.
+- Existe emision de notas de credito y debito asociadas a la factura.
+- Los ajustes impactan balance pendiente, total neto, estados y detalle visible del documento.
+- Se mantiene trazabilidad dentro del historial operativo de la factura.
 
-### RF-16 Cuentas por cobrar (CxC)
-Estado: Parcial
+### RF-10 Anulacion controlada
+Estado: Completo
 
 Notas:
-- Ya hay estados de factura, pendientes, vencimientos y módulo de pagos.
-- Faltan recordatorios, notas internas por cliente y una vista de seguimiento más madura.
+- Existe anulacion con motivo y permisos por rol.
+- La auditoria guarda actor, rol, motivo, snapshot financiero, IP y user-agent.
+
+### RF-11 Envio a DGII o motor fiscal
+Estado: Fuera de alcance
+
+### RF-12 Validacion previa (pre-check)
+Estado: Completo
+
+Notas:
+- Existe una capa explicita de pre-check centralizado en backend para validar y calcular la factura antes de guardarla.
+- El frontend consume ese pre-check antes de crear la factura.
+- El pre-check devuelve fechas resueltas, estado preliminar, totales y advertencias operativas como cliente sin correo o equivalencia monetaria aplicada.
+
+### RF-13 Generacion PDF / representacion impresa
+Estado: Completo
+
+Notas:
+- Existe PDF con branding, estado, desglose, notas, terminos y pie configurable.
+- El PDF incluye QR y codigo de verificacion visibles.
+- El QR apunta a una ruta publica real de verificacion.
+
+### RF-14 Envio por correo al cliente
+Estado: Completo
+
+Notas:
+- Existe envio real de factura por correo, manual y automatico al emitir, usando configuracion de la empresa.
+- Se respetan Reply-To, CC, firma, adjunto PDF y plantillas editables por empresa.
+- Tambien existe recibo de pago por correo cuando la empresa activa `send_payment_receipt`.
+
+### RF-15 Pagos y metodos
+Estado: Completo
+
+Notas:
+- Existe registro de pagos, metodos de pago y flujo de cobro asociado a facturas.
+- El modulo contempla pagos parciales y conciliacion del estado de la factura.
+- Tambien soporta cobro online opcional por Stripe en la pagina publica de verificacion.
+
+### RF-16 Cuentas por cobrar (CxC)
+Estado: Completo
+
+Notas:
+- Hay cuentas por cobrar con balance pendiente, vencimiento y dias de atraso.
+- Existe envio de recordatorios simples por correo desde el modulo de pagos.
+- La vista operativa expone notas internas del cliente para seguimiento.
 
 ### RF-17 Reporte 606/607
 Estado: Fuera de alcance
@@ -134,65 +145,65 @@ Estado: Fuera de alcance
 Estado: Completo
 
 Notas:
-- Ya hay reportes de ventas y exportación descargable.
+- Hay reportes de ventas, ingresos, clientes y productos con exportacion descargable.
 
 ### RF-19 Reporte de ITBIS e impuestos
-Estado: Parcial
+Estado: Completo
 
 Notas:
-- Ya existe reporte fiscal/impuestos.
-- Sigue parcial mientras no exista soporte más completo de retenciones/exenciones.
+- Existe reporte dedicado de ITBIS e impuestos en el modulo de reportes.
+- El snapshot incluye base gravada, base exenta, ITBIS, retencion, totales y equivalencias base cuando aplica multi-moneda.
 
-### RF-20 Integración con inventario opcional
-Estado: Parcial
+### RF-20 Integracion con inventario opcional
+Estado: Completo
 
 Notas:
-- Ya existe base para control de stock.
-- Falta validar y cerrar completamente el circuito de descuento al facturar y reversión al anular en todos los casos.
+- Existe control opcional de stock por producto.
+- La factura valida stock antes de emitir y descuenta existencias al registrar items.
+- La anulacion repone stock mediante triggers SQL, y el dashboard/reportes muestran alertas de bajo inventario y valor inventariado.
 
 ### RF-21 Control de numeraciones/series
-Estado: Parcial
+Estado: Completo
 
 Notas:
-- Existe numeración funcional de facturas.
-- No está cerrado el control de agotamiento, alertas ni una gestión avanzada de series.
-- La parte NCF/fiscal de este RF está fuera de alcance actual.
+- Existe numeracion operativa por sucursal con prefijo, rango, proximo numero, vencimiento y alertas de agotamiento.
+- La configuracion se consulta y edita desde la gestion de sucursales.
+- La parte NCF/fiscal avanzada de este RF sigue fuera de alcance actual.
 
-### RF-22 Auditoría de eventos
-Estado: Parcial
+### RF-22 Auditoria de eventos
+Estado: Completo
 
 Notas:
-- Hay parte de control operativo y permisos.
-- Falta un sistema de auditoría transversal más completo para login, cambios de configuración, ediciones sensibles y eventos clave.
+- Existe auditoria transversal para eventos sensibles en facturas, pagos, recordatorios, sucursales, clientes, empresas y configuracion.
+- El detalle de factura expone un historial operativo util para seguimiento rapido.
 
 ### RF-23 Multi-moneda (opcional)
-Estado: Parcial
+Estado: Completo
 
 Notas:
-- Ya existe moneda por empresa y formato monetario consistente en varias pantallas y PDF.
-- Falta manejo de tasa, equivalencia y facturación realmente multi-moneda.
+- La empresa puede definir moneda base, monedas habilitadas y tipos de cambio.
+- El cliente puede tener moneda preferida.
+- Facturas, pagos, verificacion publica y reportes manejan moneda operativa, moneda base y equivalencias.
 
-### RF-24 Plantillas y personalización
-Estado: Parcial
-
-Notas:
-- Ya se puede configurar logo, pie y ciertos parámetros visuales.
-- Falta una personalización más completa del layout del PDF por empresa.
-
-### RF-25 Respaldo / exportación de datos
-Estado: Parcial
+### RF-24 Plantillas y personalizacion
+Estado: Completo
 
 Notas:
-- Ya hay exportaciones y descargas en reportes.
-- Falta un backup descargable integral del tenant y exportación más clara de entidades clave como clientes/facturas desde una experiencia centralizada.
+- Se puede configurar logo, pie de factura, firma y plantillas de email por empresa.
+- El branding se refleja en layout, landing, PDF y salidas documentales clave.
 
-## Bloques recomendados siguientes
+### RF-25 Respaldo / exportacion de datos
+Estado: Completo
 
-Orden sugerido para acercar Billify a un sistema de facturación más completo:
+Notas:
+- Existe descarga centralizada de respaldo JSON del tenant activo desde configuracion.
+- El respaldo incluye empresa, configuracion, miembros, sucursales, secuencias, clientes, productos, facturas, items, pagos, reportes e historial operativo.
 
-1. RF-09 Notas de crédito/débito
-2. RF-06 + RF-19 Impuestos, retenciones y automatización real
-3. RF-16 CxC completo con recordatorios y notas internas
-4. RF-22 Auditoría transversal
-5. RF-23 Multi-moneda real con tasa y equivalencia
-6. RF-24 + RF-25 Personalización avanzada y backup/exportación global
+## Siguientes mejoras opcionales
+
+No quedan RF parciales dentro del alcance actual. Si se quiere seguir puliendo el proyecto, las mejoras siguientes ya son de calidad o expansion:
+
+1. Aumentar la cobertura automatizada de pruebas para pagos, reportes y configuracion.
+2. Mantener sincronizados los scripts SQL con el estado real de Supabase.
+3. Revisar periodicamente modulos historicos para seguir consolidando la capa de servicios.
+4. Si se retoma la parte fiscal, tratar DGII/NCF como un bloque nuevo y separado.

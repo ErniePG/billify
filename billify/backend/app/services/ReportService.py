@@ -21,7 +21,13 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from app.core.supabase import get_supabase_client
 from app.models.GeneratedReport import GeneratedReport
 from app.models.Payment import Payment
-from app.utils.constants import CompanyRoles, InvoiceStatus, PaymentMethods, ReportFormats, ReportTypes
+from app.services.branding_assets import (
+    build_first_available_reportlab_image,
+    default_billify_logo_candidates,
+)
+from app.utils.billing_profiles import normalize_currency
+from app.utils.company_permissions import CompanyPermissionService
+from app.utils.constants import InvoiceStatus, PaymentMethods, ReportFormats, ReportTypes
 
 TWO_DECIMALS = Decimal('0.01')
 
@@ -71,62 +77,35 @@ class ReportAccessService:
 
     def __init__(self, supabase: Any) -> None:
         self.supabase = supabase
-
-    def get_membership(self, user_id: str, company_id: int) -> dict[str, Any] | None:
-        """
-        Retorna la membresia del usuario en una empresa.
-        """
-        result = (
-            self.supabase.table('company_users')
-            .select('id, company_role, is_owner')
-            .eq('user_id', user_id)
-            .eq('company_id', company_id)
-            .execute()
-        )
-        return result.data[0] if result.data else None
+        self.permissions = CompanyPermissionService(supabase)
 
     def ensure_company_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
         """
         Verifica acceso de lectura.
         """
-        if user.get('is_super_admin'):
-            return None
-
-        membership = self.get_membership(str(user['id']), company_id)
-        if not membership:
-            raise PermissionError('You do not have access to this company')
-
-        return membership
+        return self.permissions.ensure_company_access(user, company_id)
 
     def ensure_generate_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
         """
         Verifica acceso suficiente para generar reportes.
         """
-        membership = self.ensure_company_access(user, company_id)
-
-        if user.get('is_super_admin'):
-            return membership
-
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.REPORT_ROLES:
-            raise PermissionError('You do not have permission to generate reports')
-
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'manage_reports',
+            'You do not have permission to generate reports',
+        )
 
     def ensure_report_access(self, user: dict[str, Any], company_id: int) -> dict[str, Any] | None:
         """
         Verifica acceso suficiente para consultar o descargar reportes.
         """
-        membership = self.ensure_company_access(user, company_id)
-
-        if user.get('is_super_admin'):
-            return membership
-
-        role = CompanyRoles.OWNER if membership and membership.get('is_owner') else (membership or {}).get('company_role')
-        if not membership or role not in CompanyRoles.REPORT_ROLES:
-            raise PermissionError('You do not have permission to access reports')
-
-        return membership
+        return self.permissions.ensure_permission(
+            user,
+            company_id,
+            'view_reports',
+            'You do not have permission to access reports',
+        )
 
 
 class ReportExportService:
@@ -148,22 +127,40 @@ class ReportExportService:
     }
     COLUMN_LABELS = {
         'invoice_number': 'Factura',
-        'issue_date': 'Fecha de emisión',
+        'issue_date': 'Fecha de emision',
         'due_date': 'Fecha de vencimiento',
         'customer_name': 'Cliente',
-        'customer_id_number': 'Identificación',
+        'customer_id_number': 'Identificacion',
         'branch_name': 'Sucursal',
         'status': 'Estado',
+        'currency': 'Moneda',
+        'base_currency': 'Moneda base',
+        'exchange_rate': 'Tasa',
         'subtotal': 'Subtotal',
+        'taxable_subtotal': 'Base gravada',
+        'exempt_subtotal': 'Monto exento',
         'tax_amount': 'ITBIS',
+        'retention_rate': 'Retencion %',
+        'retention_amount': 'Retencion',
+        'gross_total': 'Total bruto',
         'total': 'Total',
+        'subtotal_base': 'Subtotal (base)',
+        'taxable_subtotal_base': 'Base gravada (base)',
+        'exempt_subtotal_base': 'Exento (base)',
+        'tax_amount_base': 'ITBIS (base)',
+        'retention_amount_base': 'Retencion (base)',
+        'gross_total_base': 'Bruto (base)',
+        'total_base': 'Total (base)',
         'total_paid': 'Cobrado',
+        'total_paid_base': 'Cobrado (base)',
         'pending_balance': 'Pendiente',
+        'pending_balance_base': 'Pendiente (base)',
         'payment_date': 'Fecha de pago',
-        'payment_method': 'Método',
+        'payment_method': 'Metodo',
         'payment_reference': 'Referencia',
         'amount': 'Monto',
-        'product_code': 'Código',
+        'amount_base': 'Monto (base)',
+        'product_code': 'Codigo',
         'product_name': 'Producto',
         'quantity': 'Cantidad',
     }
@@ -173,21 +170,25 @@ class ReportExportService:
         'total_collected': 'Total cobrado',
         'total_pending': 'Total pendiente',
         'total_tax': 'ITBIS total',
+        'summary_currency': 'Moneda resumen',
         'total_payments': 'Total de pagos',
         'average_payment': 'Pago promedio',
-        'methods_breakdown': 'Desglose por método',
+        'methods_breakdown': 'Desglose por metodo',
         'total_customers': 'Total de clientes',
         'pending_balance': 'Balance pendiente',
         'total_products': 'Total de productos',
         'total_quantity': 'Cantidad total',
         'total_revenue': 'Ingresos totales',
         'taxable_base': 'Base imponible',
+        'exempt_total': 'Total exento',
+        'total_retained': 'Retenido total',
         'gross_total': 'Monto bruto',
+        'net_total': 'Total neto',
         'total_documents': 'Total de documentos',
         'count': 'Cantidad',
-        'label': 'Descripción',
+        'label': 'Descripcion',
         'percentage': 'Porcentaje',
-        'payment_method': 'Método de pago',
+        'payment_method': 'Metodo de pago',
     }
     FORMAT_LABELS = {
         ReportFormats.PDF: 'PDF',
@@ -195,6 +196,9 @@ class ReportExportService:
         ReportFormats.CSV: 'CSV',
         ReportFormats.TXT: 'TXT',
     }
+
+    def __init__(self, supabase: Any | None = None) -> None:
+        self.supabase = supabase or get_supabase_client()
 
     def export(self, report: dict[str, Any], format_name: str) -> tuple[bytes, str, str]:
         """
@@ -269,6 +273,35 @@ class ReportExportService:
         Traduce el nombre de formato para mostrarlo al usuario.
         """
         return self.FORMAT_LABELS.get(str(format_name or '').lower(), str(format_name or 'N/A').upper())
+
+    def _get_company_branding(self, report: dict[str, Any]) -> dict[str, Any]:
+        company_id = report.get('company_id')
+        if not company_id:
+            return {}
+
+        try:
+            result = (
+                self.supabase.table('companies')
+                .select('id, legal_name, trade_name, rnc, logo_url')
+                .eq('id', company_id)
+                .single()
+                .execute()
+            )
+            return result.data or {}
+        except Exception:
+            return {}
+
+    def _build_company_logo(self, company: dict[str, Any]) -> Any | None:
+        sources = []
+        if company.get('logo_url'):
+            sources.append(company['logo_url'])
+        sources.extend(default_billify_logo_candidates())
+        return build_first_available_reportlab_image(
+            sources,
+            max_width=2.2 * inch,
+            max_height=0.82 * inch,
+            h_align='LEFT',
+        )
 
     def _to_excel(self, report: dict[str, Any]) -> tuple[bytes, str, str]:
         """
@@ -506,19 +539,75 @@ class ReportExportService:
             textColor=colors.HexColor('#555555'),
             spaceAfter=3,
         )
+        meta_right_style = ParagraphStyle(
+            'billify-meta-right',
+            parent=meta_style,
+            alignment=2,
+        )
+        company_name_style = ParagraphStyle(
+            'billify-company-name',
+            parent=styles['Heading2'],
+            fontName='Helvetica-Bold',
+            fontSize=14,
+            textColor=self.PDF_DARK,
+            spaceAfter=4,
+        )
+        company_meta_style = ParagraphStyle(
+            'billify-company-meta',
+            parent=meta_style,
+            fontSize=8.5,
+            spaceAfter=2,
+        )
+        report_title_right_style = ParagraphStyle(
+            'billify-report-title-right',
+            parent=title_style,
+            alignment=2,
+            spaceAfter=6,
+        )
 
-        story: list[Any] = [
-            Paragraph(self._display_report_name(report), title_style),
+        company = self._get_company_branding(report)
+        company_logo = self._build_company_logo(company)
+        company_display_name = company.get('trade_name') or company.get('legal_name')
+
+        company_block: list[Any] = []
+        if company_logo:
+            company_block.extend([company_logo, Spacer(1, 0.08 * inch)])
+        if company_display_name:
+            company_block.append(Paragraph(company_display_name, company_name_style))
+        if company.get('trade_name') and company.get('legal_name') and company['trade_name'] != company['legal_name']:
+            company_block.append(Paragraph(company['legal_name'], company_meta_style))
+        if company.get('rnc'):
+            company_block.append(Paragraph(f"RNC: {company['rnc']}", company_meta_style))
+        if not company_block:
+            company_block.append(Paragraph('Billify', company_name_style))
+
+        report_block: list[Any] = [
+            Paragraph(self._display_report_name(report), report_title_right_style),
             Paragraph(
                 f"Tipo: {self._display_report_name(report)} | Formato: {self._format_label(report.get('format'))}",
-                meta_style,
+                meta_right_style,
             ),
             Paragraph(
                 f"Generado: {self._value_as_text(report.get('created_at'))}",
-                meta_style,
+                meta_right_style,
             ),
-            Spacer(1, 0.15 * inch),
         ]
+
+        header_table = Table([[company_block, report_block]], colWidths=[4.25 * inch, 2.05 * inch], hAlign='LEFT')
+        header_table.setStyle(
+            TableStyle(
+                [
+                    ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+                    ('LEFTPADDING', (0, 0), (-1, -1), 0),
+                    ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                    ('TOPPADDING', (0, 0), (-1, -1), 0),
+                    ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+                    ('LEFTPADDING', (1, 0), (1, 0), 18),
+                ]
+            )
+        )
+
+        story: list[Any] = [header_table, Spacer(1, 0.18 * inch)]
 
         summary = report.get('summary') or {}
         if summary:
@@ -583,43 +672,43 @@ class ReportService:
 
     REPORT_CATALOG = {
         ReportTypes.SALES: {
-            'label': 'Sales Report',
-            'description': 'Detailed invoice-level sales analysis.',
+            'label': 'Reporte de ventas',
+            'description': 'Analisis detallado de ventas por factura.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
         },
         ReportTypes.INCOME: {
-            'label': 'Income Report',
-            'description': 'Collected payments grouped by period and payment method.',
+            'label': 'Reporte de ingresos',
+            'description': 'Pagos cobrados agrupados por periodo y metodo.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': False,
         },
         ReportTypes.CUSTOMERS: {
-            'label': 'Customer Report',
-            'description': 'Sales, collections and pending balances per customer.',
+            'label': 'Reporte de clientes',
+            'description': 'Ventas, cobros y balances pendientes por cliente.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': False,
         },
         ReportTypes.PRODUCTS: {
-            'label': 'Product Report',
-            'description': 'Revenue, tax and quantity sold by product.',
+            'label': 'Reporte de productos',
+            'description': 'Ingresos, impuestos y cantidad vendida por producto.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': False,
             'supports_branch_filter': True,
         },
         ReportTypes.TAX: {
-            'label': 'Tax Report',
-            'description': 'Taxable base and ITBIS totals by invoice.',
+            'label': 'Reporte de impuestos',
+            'description': 'Base gravada, exenciones, ITBIS y retenciones por factura.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
         },
         ReportTypes.REPORT_607: {
-            'label': 'Fiscal 607 Report',
-            'description': 'Fiscal sales extract ready for monthly review.',
+            'label': 'Reporte fiscal 607',
+            'description': 'Extracto de ventas listo para revision mensual.',
             'formats': [ReportFormats.PDF, ReportFormats.EXCEL, ReportFormats.CSV, ReportFormats.TXT],
             'supports_customer_filter': True,
             'supports_branch_filter': True,
@@ -631,7 +720,7 @@ class ReportService:
         self.access = ReportAccessService(self.supabase)
         self.report_model = GeneratedReport()
         self.payment_model = Payment()
-        self.exporter = ReportExportService()
+        self.exporter = ReportExportService(self.supabase)
 
     def _parse_positive_int(self, value: Any, field_name: str) -> int:
         """
@@ -720,6 +809,35 @@ class ReportService:
             )
         return catalog
 
+    def _convert_invoice_amount_to_base(self, amount: Any, invoice: dict[str, Any]) -> Decimal:
+        invoice_currency = normalize_currency(invoice.get('currency'), 'RD$')
+        base_currency = normalize_currency(invoice.get('base_currency'), invoice_currency)
+        exchange_rate = _to_decimal(invoice.get('exchange_rate') or 1)
+
+        if invoice_currency == base_currency:
+            return _quantize(amount)
+
+        return _quantize(_to_decimal(amount) * exchange_rate)
+
+    def _resolve_summary_currency(
+        self,
+        invoice_rows: list[dict[str, Any]] | None = None,
+        payment_rows: list[dict[str, Any]] | None = None,
+    ) -> str:
+        for row in invoice_rows or []:
+            if row.get('base_currency'):
+                return str(row['base_currency'])
+            if row.get('currency'):
+                return str(row['currency'])
+
+        for row in payment_rows or []:
+            if row.get('base_currency'):
+                return str(row['base_currency'])
+            if row.get('currency'):
+                return str(row['currency'])
+
+        return 'RD$'
+
     def _fetch_invoice_records(self, filters: ReportFilters) -> list[dict[str, Any]]:
         """
         Obtiene facturas base para varios reportes.
@@ -729,7 +847,12 @@ class ReportService:
             .select(
                 '''
                 id, company_id, customer_id, branch_id, invoice_number, issue_date, due_date,
-                subtotal, tax_amount, total, discount_amount, status,
+                currency, base_currency, exchange_rate,
+                subtotal, taxable_subtotal, exempt_subtotal, tax_amount,
+                retention_rate, retention_amount, gross_total, total,
+                subtotal_base, taxable_subtotal_base, exempt_subtotal_base,
+                tax_amount_base, retention_amount_base, gross_total_base, total_base,
+                discount_amount, status,
                 customers:customer_id(id, name, id_number, email),
                 branches:branch_id(id, name)
                 '''
@@ -756,14 +879,25 @@ class ReportService:
         """
         invoice_ids = [int(invoice['id']) for invoice in invoices]
         payment_totals = self.payment_model.get_applied_totals_by_invoice_ids(invoice_ids)
+        payment_totals_base = self.payment_model.get_applied_totals_by_invoice_ids(
+            invoice_ids,
+            amount_field='amount_base',
+        )
 
         rows: list[dict[str, Any]] = []
         for invoice in invoices:
             invoice_total = _quantize(invoice.get('total'))
+            invoice_total_base = self._convert_invoice_amount_to_base(invoice_total, invoice)
             total_paid = _quantize(payment_totals.get(int(invoice['id']), Decimal('0')))
+            total_paid_base = _quantize(payment_totals_base.get(int(invoice['id']), Decimal('0')))
             pending_balance = max(invoice_total - total_paid, Decimal('0'))
+            pending_balance_base = max(invoice_total_base - total_paid_base, Decimal('0'))
             customer = invoice.get('customers') or {}
             branch = invoice.get('branches') or {}
+            currency = normalize_currency(invoice.get('currency'), 'RD$')
+            base_currency = normalize_currency(invoice.get('base_currency'), currency)
+            gross_total = _quantize(invoice.get('gross_total') or invoice_total)
+            retention_amount = _quantize(invoice.get('retention_amount'))
 
             rows.append(
                 {
@@ -775,12 +909,62 @@ class ReportService:
                     'customer_id_number': customer.get('id_number'),
                     'branch_name': branch.get('name'),
                     'status': invoice.get('status'),
+                    'currency': currency,
+                    'base_currency': base_currency,
+                    'exchange_rate': float(_to_decimal(invoice.get('exchange_rate') or 1)),
                     'subtotal': float(_quantize(invoice.get('subtotal'))),
+                    'taxable_subtotal': float(_quantize(invoice.get('taxable_subtotal') or invoice.get('subtotal'))),
+                    'exempt_subtotal': float(_quantize(invoice.get('exempt_subtotal'))),
                     'discount_amount': float(_quantize(invoice.get('discount_amount'))),
                     'tax_amount': float(_quantize(invoice.get('tax_amount'))),
+                    'retention_rate': float(_to_decimal(invoice.get('retention_rate'))),
+                    'retention_amount': float(retention_amount),
+                    'gross_total': float(gross_total),
                     'total': float(invoice_total),
+                    'subtotal_base': float(
+                        _quantize(
+                            invoice.get('subtotal_base')
+                            or self._convert_invoice_amount_to_base(invoice.get('subtotal'), invoice)
+                        )
+                    ),
+                    'taxable_subtotal_base': float(
+                        _quantize(
+                            invoice.get('taxable_subtotal_base')
+                            or self._convert_invoice_amount_to_base(
+                                invoice.get('taxable_subtotal') or invoice.get('subtotal'),
+                                invoice,
+                            )
+                        )
+                    ),
+                    'exempt_subtotal_base': float(
+                        _quantize(
+                            invoice.get('exempt_subtotal_base')
+                            or self._convert_invoice_amount_to_base(invoice.get('exempt_subtotal'), invoice)
+                        )
+                    ),
+                    'tax_amount_base': float(
+                        _quantize(
+                            invoice.get('tax_amount_base')
+                            or self._convert_invoice_amount_to_base(invoice.get('tax_amount'), invoice)
+                        )
+                    ),
+                    'retention_amount_base': float(
+                        _quantize(
+                            invoice.get('retention_amount_base')
+                            or self._convert_invoice_amount_to_base(invoice.get('retention_amount'), invoice)
+                        )
+                    ),
+                    'gross_total_base': float(
+                        _quantize(
+                            invoice.get('gross_total_base')
+                            or self._convert_invoice_amount_to_base(invoice.get('gross_total') or invoice_total, invoice)
+                        )
+                    ),
+                    'total_base': float(invoice_total_base),
                     'total_paid': float(total_paid),
+                    'total_paid_base': float(total_paid_base),
                     'pending_balance': float(pending_balance),
+                    'pending_balance_base': float(pending_balance_base),
                 }
             )
 
@@ -794,10 +978,11 @@ class ReportService:
             self.supabase.table('payments')
             .select(
                 '''
-                id, invoice_id, customer_id, amount, payment_method, payment_reference,
+                id, invoice_id, customer_id, amount, amount_base, currency, base_currency,
+                payment_method, payment_reference,
                 payment_date, status, created_at,
                 customers:customer_id(id, name, id_number),
-                invoices:invoice_id(id, invoice_number, branch_id, issue_date, due_date)
+                invoices:invoice_id(id, invoice_number, branch_id, issue_date, due_date, currency, base_currency)
                 '''
             )
             .eq('company_id', filters.company_id)
@@ -826,6 +1011,7 @@ class ReportService:
             customer = payment.get('customers') or {}
             invoice = payment.get('invoices') or {}
             amount = _quantize(payment.get('amount'))
+            amount_base = _quantize(payment.get('amount_base') or payment.get('amount'))
             rows.append(
                 {
                     'id': int(payment['id']),
@@ -835,7 +1021,13 @@ class ReportService:
                     'customer_id_number': customer.get('id_number'),
                     'payment_method': payment.get('payment_method'),
                     'payment_reference': payment.get('payment_reference'),
+                    'currency': normalize_currency(payment.get('currency'), invoice.get('currency') or 'RD$'),
+                    'base_currency': normalize_currency(
+                        payment.get('base_currency'),
+                        invoice.get('base_currency') or payment.get('currency') or 'RD$',
+                    ),
                     'amount': float(amount),
+                    'amount_base': float(amount_base),
                 }
             )
         return rows
@@ -852,7 +1044,7 @@ class ReportService:
             .select(
                 '''
                 product_id, product_code, product_name, quantity, unit_price,
-                subtotal, tax_amount, total, invoice_id
+                subtotal, tax_amount, total, subtotal_base, tax_amount_base, total_base, invoice_id
                 '''
             )
             .in_('invoice_id', invoice_ids)
@@ -869,15 +1061,15 @@ class ReportService:
                     'product_code': item.get('product_code'),
                     'product_name': item.get('product_name') or 'Unnamed Product',
                     'quantity': Decimal('0'),
-                    'subtotal': Decimal('0'),
-                    'tax_amount': Decimal('0'),
-                    'total': Decimal('0'),
+                    'subtotal_base': Decimal('0'),
+                    'tax_amount_base': Decimal('0'),
+                    'total_base': Decimal('0'),
                 },
             )
             aggregate['quantity'] += _to_decimal(item.get('quantity'))
-            aggregate['subtotal'] += _to_decimal(item.get('subtotal'))
-            aggregate['tax_amount'] += _to_decimal(item.get('tax_amount'))
-            aggregate['total'] += _to_decimal(item.get('total'))
+            aggregate['subtotal_base'] += _to_decimal(item.get('subtotal_base') or item.get('subtotal'))
+            aggregate['tax_amount_base'] += _to_decimal(item.get('tax_amount_base') or item.get('tax_amount'))
+            aggregate['total_base'] += _to_decimal(item.get('total_base') or item.get('total'))
 
         rows = []
         for aggregate in aggregates.values():
@@ -886,9 +1078,12 @@ class ReportService:
                     'product_code': aggregate['product_code'],
                     'product_name': aggregate['product_name'],
                     'quantity': float(_quantize(aggregate['quantity'])),
-                    'subtotal': float(_quantize(aggregate['subtotal'])),
-                    'tax_amount': float(_quantize(aggregate['tax_amount'])),
-                    'total': float(_quantize(aggregate['total'])),
+                    'subtotal': float(_quantize(aggregate['subtotal_base'])),
+                    'tax_amount': float(_quantize(aggregate['tax_amount_base'])),
+                    'total': float(_quantize(aggregate['total_base'])),
+                    'subtotal_base': float(_quantize(aggregate['subtotal_base'])),
+                    'tax_amount_base': float(_quantize(aggregate['tax_amount_base'])),
+                    'total_base': float(_quantize(aggregate['total_base'])),
                 }
             )
 
@@ -899,12 +1094,16 @@ class ReportService:
         """
         Resume montos por metodo de pago.
         """
-        total_amount = sum((_to_decimal(payment.get('amount')) for payment in payments), Decimal('0'))
+        total_amount = sum((_to_decimal(payment.get('amount_base') or payment.get('amount')) for payment in payments), Decimal('0'))
         by_method: list[dict[str, Any]] = []
 
         for method in PaymentMethods.ALL:
             method_total = sum(
-                (_to_decimal(payment.get('amount')) for payment in payments if payment.get('payment_method') == method),
+                (
+                    _to_decimal(payment.get('amount_base') or payment.get('amount'))
+                    for payment in payments
+                    if payment.get('payment_method') == method
+                ),
                 Decimal('0'),
             )
             count = sum(1 for payment in payments if payment.get('payment_method') == method)
@@ -933,12 +1132,18 @@ class ReportService:
         Construye el reporte de ventas.
         """
         invoice_rows = self._build_invoice_rows(self._fetch_invoice_records(filters))
+        summary_currency = self._resolve_summary_currency(invoice_rows=invoice_rows)
         summary = {
             'total_invoices': len(invoice_rows),
-            'total_billed': float(_quantize(sum((_to_decimal(row['total']) for row in invoice_rows), Decimal('0')))),
-            'total_collected': float(_quantize(sum((_to_decimal(row['total_paid']) for row in invoice_rows), Decimal('0')))),
-            'total_pending': float(_quantize(sum((_to_decimal(row['pending_balance']) for row in invoice_rows), Decimal('0')))),
-            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in invoice_rows), Decimal('0')))),
+            'summary_currency': summary_currency,
+            'total_billed': float(_quantize(sum((_to_decimal(row['total_base']) for row in invoice_rows), Decimal('0')))),
+            'total_collected': float(
+                _quantize(sum((_to_decimal(row['total_paid_base']) for row in invoice_rows), Decimal('0')))
+            ),
+            'total_pending': float(
+                _quantize(sum((_to_decimal(row['pending_balance_base']) for row in invoice_rows), Decimal('0')))
+            ),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount_base']) for row in invoice_rows), Decimal('0')))),
         }
 
         columns = [
@@ -947,11 +1152,15 @@ class ReportService:
             {'key': 'customer_name', 'label': 'Customer'},
             {'key': 'branch_name', 'label': 'Branch'},
             {'key': 'status', 'label': 'Status'},
-            {'key': 'subtotal', 'label': 'Subtotal'},
-            {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'currency', 'label': 'Currency'},
+            {'key': 'gross_total', 'label': 'Gross Total'},
+            {'key': 'retention_amount', 'label': 'Retention'},
             {'key': 'total', 'label': 'Total'},
+            {'key': 'total_base', 'label': 'Total (Base)'},
             {'key': 'total_paid', 'label': 'Collected'},
+            {'key': 'total_paid_base', 'label': 'Collected (Base)'},
             {'key': 'pending_balance', 'label': 'Pending'},
+            {'key': 'pending_balance_base', 'label': 'Pending (Base)'},
         ]
         return {'columns': columns, 'rows': invoice_rows, 'summary': summary}
 
@@ -960,10 +1169,12 @@ class ReportService:
         Construye el reporte de ingresos cobrados.
         """
         payment_rows = self._fetch_payment_rows(filters)
-        total_collected = sum((_to_decimal(row['amount']) for row in payment_rows), Decimal('0'))
+        total_collected = sum((_to_decimal(row['amount_base']) for row in payment_rows), Decimal('0'))
+        summary_currency = self._resolve_summary_currency(payment_rows=payment_rows)
 
         summary = {
             'total_payments': len(payment_rows),
+            'summary_currency': summary_currency,
             'total_collected': float(_quantize(total_collected)),
             'average_payment': float(
                 _quantize(total_collected / Decimal(len(payment_rows))) if payment_rows else Decimal('0')
@@ -977,7 +1188,9 @@ class ReportService:
             {'key': 'customer_name', 'label': 'Customer'},
             {'key': 'payment_method', 'label': 'Method'},
             {'key': 'payment_reference', 'label': 'Reference'},
+            {'key': 'currency', 'label': 'Currency'},
             {'key': 'amount', 'label': 'Amount'},
+            {'key': 'amount_base', 'label': 'Amount (Base)'},
         ]
         return {'columns': columns, 'rows': payment_rows, 'summary': summary}
 
@@ -995,6 +1208,7 @@ class ReportService:
                 {
                     'customer_name': row.get('customer_name') or 'Unknown Customer',
                     'customer_id_number': row.get('customer_id_number'),
+                    'base_currency': row.get('base_currency') or row.get('currency') or 'RD$',
                     'total_invoices': 0,
                     'total_billed': Decimal('0'),
                     'total_collected': Decimal('0'),
@@ -1002,9 +1216,9 @@ class ReportService:
                 },
             )
             aggregate['total_invoices'] += 1
-            aggregate['total_billed'] += _to_decimal(row.get('total'))
-            aggregate['total_collected'] += _to_decimal(row.get('total_paid'))
-            aggregate['pending_balance'] += _to_decimal(row.get('pending_balance'))
+            aggregate['total_billed'] += _to_decimal(row.get('total_base'))
+            aggregate['total_collected'] += _to_decimal(row.get('total_paid_base'))
+            aggregate['pending_balance'] += _to_decimal(row.get('pending_balance_base'))
 
         rows = []
         for aggregate in by_customer.values():
@@ -1012,6 +1226,7 @@ class ReportService:
                 {
                     'customer_name': aggregate['customer_name'],
                     'customer_id_number': aggregate['customer_id_number'],
+                    'base_currency': aggregate['base_currency'],
                     'total_invoices': aggregate['total_invoices'],
                     'total_billed': float(_quantize(aggregate['total_billed'])),
                     'total_collected': float(_quantize(aggregate['total_collected'])),
@@ -1022,6 +1237,7 @@ class ReportService:
         rows.sort(key=lambda item: item['total_billed'], reverse=True)
         summary = {
             'total_customers': len(rows),
+            'summary_currency': self._resolve_summary_currency(invoice_rows=invoice_rows),
             'total_billed': float(_quantize(sum((_to_decimal(row['total_billed']) for row in rows), Decimal('0')))),
             'total_collected': float(
                 _quantize(sum((_to_decimal(row['total_collected']) for row in rows), Decimal('0')))
@@ -1035,9 +1251,9 @@ class ReportService:
             {'key': 'customer_name', 'label': 'Customer'},
             {'key': 'customer_id_number', 'label': 'ID Number'},
             {'key': 'total_invoices', 'label': 'Invoices'},
-            {'key': 'total_billed', 'label': 'Billed'},
-            {'key': 'total_collected', 'label': 'Collected'},
-            {'key': 'pending_balance', 'label': 'Pending'},
+            {'key': 'total_billed', 'label': 'Billed (Base)'},
+            {'key': 'total_collected', 'label': 'Collected (Base)'},
+            {'key': 'pending_balance', 'label': 'Pending (Base)'},
         ]
         return {'columns': columns, 'rows': rows, 'summary': summary}
 
@@ -1048,20 +1264,22 @@ class ReportService:
         invoices = self._fetch_invoice_records(filters)
         invoice_ids = [int(invoice['id']) for invoice in invoices]
         rows = self._fetch_product_rows(invoice_ids)
+        summary_currency = self._resolve_summary_currency(invoice_rows=self._build_invoice_rows(invoices))
         summary = {
             'total_products': len(rows),
+            'summary_currency': summary_currency,
             'total_quantity': float(_quantize(sum((_to_decimal(row['quantity']) for row in rows), Decimal('0')))),
-            'total_revenue': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
-            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
+            'total_revenue': float(_quantize(sum((_to_decimal(row['total_base']) for row in rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount_base']) for row in rows), Decimal('0')))),
         }
 
         columns = [
             {'key': 'product_code', 'label': 'Code'},
             {'key': 'product_name', 'label': 'Product'},
             {'key': 'quantity', 'label': 'Quantity'},
-            {'key': 'subtotal', 'label': 'Subtotal'},
-            {'key': 'tax_amount', 'label': 'Tax'},
-            {'key': 'total', 'label': 'Revenue'},
+            {'key': 'subtotal_base', 'label': 'Subtotal (Base)'},
+            {'key': 'tax_amount_base', 'label': 'Tax (Base)'},
+            {'key': 'total_base', 'label': 'Revenue (Base)'},
         ]
         return {'columns': columns, 'rows': rows, 'summary': summary}
 
@@ -1075,26 +1293,49 @@ class ReportService:
                 'invoice_number': row['invoice_number'],
                 'issue_date': row['issue_date'],
                 'customer_name': row['customer_name'],
-                'subtotal': row['subtotal'],
+                'currency': row['currency'],
+                'taxable_subtotal': row['taxable_subtotal'],
+                'exempt_subtotal': row['exempt_subtotal'],
                 'tax_amount': row['tax_amount'],
+                'retention_rate': row['retention_rate'],
+                'retention_amount': row['retention_amount'],
+                'gross_total': row['gross_total'],
                 'total': row['total'],
+                'taxable_subtotal_base': row['taxable_subtotal_base'],
+                'exempt_subtotal_base': row['exempt_subtotal_base'],
+                'tax_amount_base': row['tax_amount_base'],
+                'retention_amount_base': row['retention_amount_base'],
+                'gross_total_base': row['gross_total_base'],
+                'total_base': row['total_base'],
             }
             for row in invoice_rows
         ]
 
         summary = {
-            'taxable_base': float(_quantize(sum((_to_decimal(row['subtotal']) for row in rows), Decimal('0')))),
-            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
-            'gross_total': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
+            'summary_currency': self._resolve_summary_currency(invoice_rows=invoice_rows),
+            'taxable_base': float(_quantize(sum((_to_decimal(row['taxable_subtotal_base']) for row in rows), Decimal('0')))),
+            'exempt_total': float(_quantize(sum((_to_decimal(row['exempt_subtotal_base']) for row in rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount_base']) for row in rows), Decimal('0')))),
+            'total_retained': float(
+                _quantize(sum((_to_decimal(row['retention_amount_base']) for row in rows), Decimal('0')))
+            ),
+            'gross_total': float(_quantize(sum((_to_decimal(row['gross_total_base']) for row in rows), Decimal('0')))),
+            'net_total': float(_quantize(sum((_to_decimal(row['total_base']) for row in rows), Decimal('0')))),
         }
 
         columns = [
             {'key': 'invoice_number', 'label': 'Invoice'},
             {'key': 'issue_date', 'label': 'Issue Date'},
             {'key': 'customer_name', 'label': 'Customer'},
-            {'key': 'subtotal', 'label': 'Taxable Base'},
+            {'key': 'currency', 'label': 'Currency'},
+            {'key': 'taxable_subtotal', 'label': 'Taxable Base'},
+            {'key': 'exempt_subtotal', 'label': 'Exempt Amount'},
             {'key': 'tax_amount', 'label': 'Tax'},
+            {'key': 'retention_rate', 'label': 'Retention %'},
+            {'key': 'retention_amount', 'label': 'Retention'},
+            {'key': 'gross_total', 'label': 'Gross Total'},
             {'key': 'total', 'label': 'Total'},
+            {'key': 'total_base', 'label': 'Total (Base)'},
         ]
         return {'columns': columns, 'rows': rows, 'summary': summary}
 
@@ -1119,9 +1360,10 @@ class ReportService:
 
         summary = {
             'total_documents': len(rows),
-            'taxable_base': float(_quantize(sum((_to_decimal(row['subtotal']) for row in rows), Decimal('0')))),
-            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount']) for row in rows), Decimal('0')))),
-            'gross_total': float(_quantize(sum((_to_decimal(row['total']) for row in rows), Decimal('0')))),
+            'summary_currency': self._resolve_summary_currency(invoice_rows=invoice_rows),
+            'taxable_base': float(_quantize(sum((_to_decimal(row['subtotal_base']) for row in invoice_rows), Decimal('0')))),
+            'total_tax': float(_quantize(sum((_to_decimal(row['tax_amount_base']) for row in invoice_rows), Decimal('0')))),
+            'gross_total': float(_quantize(sum((_to_decimal(row['total_base']) for row in invoice_rows), Decimal('0')))),
         }
 
         columns = [
@@ -1298,15 +1540,19 @@ class ReportService:
         return {
             'total_reports_generated': len(history),
             'reports_this_month': reports_this_month,
-            'sales_total': float(_quantize(sum((_to_decimal(row['total']) for row in invoice_rows), Decimal('0')))),
+            'summary_currency': self._resolve_summary_currency(
+                invoice_rows=invoice_rows,
+                payment_rows=payment_rows,
+            ),
+            'sales_total': float(_quantize(sum((_to_decimal(row['total_base']) for row in invoice_rows), Decimal('0')))),
             'total_collected': float(
-                _quantize(sum((_to_decimal(row['amount']) for row in payment_rows), Decimal('0')))
+                _quantize(sum((_to_decimal(row['amount_base']) for row in payment_rows), Decimal('0')))
             ),
             'outstanding_balance': float(
-                _quantize(sum((_to_decimal(row['pending_balance']) for row in invoice_rows), Decimal('0')))
+                _quantize(sum((_to_decimal(row['pending_balance_base']) for row in invoice_rows), Decimal('0')))
             ),
             'tax_total': float(
-                _quantize(sum((_to_decimal(row['tax_amount']) for row in invoice_rows), Decimal('0')))
+                _quantize(sum((_to_decimal(row['tax_amount_base']) for row in invoice_rows), Decimal('0')))
             ),
             'last_generated_at': history[0].get('created_at') if history else None,
         }

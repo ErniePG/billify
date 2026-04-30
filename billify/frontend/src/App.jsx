@@ -19,6 +19,7 @@ import {
   LoginPageScreen,
   NotFoundPageScreen,
   PagosPageScreen,
+  InvoiceVerificationPageScreen,
   RegisterPageScreen,
   ReportesPageScreen,
   ResetPasswordPageScreen,
@@ -78,6 +79,7 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPageScreen />} />
             <Route path="/reset-password" element={<ResetPasswordPageScreen />} />
             <Route path="/unauthorized" element={<UnauthorizedPageScreen />} />
+            <Route path="/verificar/factura/:invoiceId/:verificationCode" element={<InvoiceVerificationPageScreen />} />
 
             {/* Redirects legacy */}
             <Route path="/dashboard" element={<WorkspaceRedirect target="/app/dashboard" />} />

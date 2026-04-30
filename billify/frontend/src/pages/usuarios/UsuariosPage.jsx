@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { 
   Users, Search, Shield, Eye,
   CheckCircle, XCircle, Loader2,
-  UserCog, Mail, Phone, Calendar
+  Mail, Phone, Calendar
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 

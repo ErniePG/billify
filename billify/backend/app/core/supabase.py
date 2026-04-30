@@ -10,7 +10,7 @@ _supabase_client = None
 
 
 def _build_httpx_client():
-    timeout = httpx.Timeout(connect=5.0, read=20.0, write=20.0, pool=5.0)
+    timeout = httpx.Timeout(connect=20.0, read=40.0, write=40.0, pool=20.0)
     limits = httpx.Limits(max_connections=20, max_keepalive_connections=10)
     return httpx.Client(timeout=timeout, limits=limits)
 
@@ -36,9 +36,9 @@ def get_supabase_client():
             auto_refresh_token=False,
             persist_session=False,
             httpx_client=_build_httpx_client(),
-            postgrest_client_timeout=20,
-            storage_client_timeout=20,
-            function_client_timeout=10,
+            postgrest_client_timeout=30,
+            storage_client_timeout=30,
+            function_client_timeout=20,
         )
         _supabase_client = create_client(url, key, options=options)
         return _supabase_client

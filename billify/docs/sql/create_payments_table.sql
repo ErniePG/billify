@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS payments (
     payment_method VARCHAR(30) NOT NULL CHECK (
         payment_method IN ('efectivo', 'tarjeta', 'transferencia', 'cheque')
     ),
-    payment_reference VARCHAR(120),
+payment_reference VARCHAR(120),
     payment_date DATE NOT NULL DEFAULT CURRENT_DATE,
     status VARCHAR(20) NOT NULL DEFAULT 'applied' CHECK (
         status IN ('applied', 'cancelled')

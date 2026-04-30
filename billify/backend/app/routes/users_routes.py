@@ -1,7 +1,7 @@
 """
-Rutas para gestión de Usuarios y Roles
-Refactorizado a inglés — arquitectura POO
-Nota: roles.nombre → roles.name después de la migración
+Rutas para gestiÃƒÂ³n de Usuarios y Roles
+Refactorizado a inglÃƒÂ©s Ã¢â‚¬â€ arquitectura POO
+Nota: roles.nombre Ã¢â€ â€™ roles.name despuÃƒÂ©s de la migraciÃƒÂ³n
 """
 
 from flask import Blueprint, request, jsonify
@@ -10,6 +10,7 @@ from supabase import create_client
 from app.middleware.permissions_middleware import (
     super_admin_required,
 )
+from app.utils.safe_logging import log_exception
 
 users_bp = Blueprint('users', __name__)
 
@@ -127,11 +128,11 @@ class UserModel:
 
 # ============================================================
 # CONTROLADOR: UserController
-# Lógica de negocio para el módulo de usuarios
+# LÃƒÂ³gica de negocio para el mÃƒÂ³dulo de usuarios
 # ============================================================
 
 class UserController:
-    """Controlador para las operaciones del módulo de usuarios."""
+    """Controlador para las operaciones del mÃƒÂ³dulo de usuarios."""
 
     def __init__(self):
         self.model = UserModel()
@@ -167,7 +168,7 @@ class UserController:
         return self.model.get_all_roles()
 
     def get_role_permissions(self, role_id):
-        """Obtiene los permisos de un rol específico."""
+        """Obtiene los permisos de un rol especÃƒÂ­fico."""
         return self.model.get_role_permissions(role_id)
 
 
@@ -178,22 +179,20 @@ class UserController:
 @users_bp.route('/users', methods=['GET'])
 @super_admin_required
 def list_users():
-    """GET /api/users — Lista todos los usuarios del sistema."""
+    """GET /api/users Ã¢â‚¬â€ Lista todos los usuarios del sistema."""
     try:
         controller = UserController()
         users = controller.list_users()
         return jsonify({'success': True, 'data': users}), 200
     except Exception as e:
-        print(f"❌ Error list_users: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error list_users', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @users_bp.route('/users/<uuid:user_id>', methods=['GET'])
 @super_admin_required
 def get_user(user_id):
-    """GET /api/users/:id — Obtiene un usuario específico."""
+    """GET /api/users/:id Ã¢â‚¬â€ Obtiene un usuario especÃƒÂ­fico."""
     try:
         controller = UserController()
         user = controller.get_user(user_id)
@@ -207,7 +206,7 @@ def get_user(user_id):
 @users_bp.route('/users/<uuid:user_id>', methods=['PUT'])
 @super_admin_required
 def update_user(user_id):
-    """PUT /api/users/:id — Actualiza datos de un usuario."""
+    """PUT /api/users/:id Ã¢â‚¬â€ Actualiza datos de un usuario."""
     try:
         controller = UserController()
         data = request.get_json()
@@ -226,7 +225,7 @@ def update_user(user_id):
 @users_bp.route('/users/<user_id>/role', methods=['PUT'])
 @super_admin_required
 def assign_role(user_id):
-    """PUT /api/users/:id/role — Asigna un rol (solo super admin)."""
+    """PUT /api/users/:id/role Ã¢â‚¬â€ Asigna un rol (solo super admin)."""
     try:
         data = request.get_json()
 
@@ -243,16 +242,14 @@ def assign_role(user_id):
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     except Exception as e:
-        print(f"❌ Error assign_role: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error assign_role', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @users_bp.route('/users/<user_id>/toggle', methods=['PUT'])
 @super_admin_required
 def toggle_user(user_id):
-    """PUT /api/users/:id/toggle — Activa o desactiva un usuario."""
+    """PUT /api/users/:id/toggle Ã¢â‚¬â€ Activa o desactiva un usuario."""
     try:
         controller = UserController()
         user, new_state = controller.toggle_user(user_id)
@@ -264,16 +261,14 @@ def toggle_user(user_id):
     except ValueError as e:
         return jsonify({'success': False, 'error': str(e)}), 404
     except Exception as e:
-        print(f"❌ Error toggle_user: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error toggle_user', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
 @users_bp.route('/roles', methods=['GET'])
 @super_admin_required
 def list_roles():
-    """GET /api/roles — Lista todos los roles disponibles."""
+    """GET /api/roles Ã¢â‚¬â€ Lista todos los roles disponibles."""
     try:
         controller = UserController()
         roles = controller.list_roles()
@@ -285,7 +280,7 @@ def list_roles():
 @users_bp.route('/roles/<int:role_id>/permissions', methods=['GET'])
 @super_admin_required
 def get_role_permissions(role_id):
-    """GET /api/roles/:id/permissions — Permisos de un rol."""
+    """GET /api/roles/:id/permissions Ã¢â‚¬â€ Permisos de un rol."""
     try:
         controller = UserController()
         permissions = controller.get_role_permissions(role_id)

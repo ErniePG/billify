@@ -1,100 +1,130 @@
-import { useState, useEffect } from 'react'
-import { X, Plus, Edit2, Trash2, Building2, MapPin, Phone, Mail, FileText, Save, Star } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  AlertTriangle,
+  Building2,
+  CalendarDays,
+  Edit2,
+  FileText,
+  Hash,
+  Mail,
+  MapPin,
+  Package,
+  Phone,
+  Plus,
+  Save,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react'
 import toast from 'react-hot-toast'
+
 import { useAuthStore } from '../../store/authStore'
+import { invalidateBranchWorkspace } from '../../hooks/useWorkspaceQueries'
+import { getEmailValidationMessage } from '../../utils/validators'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
+const emptyForm = {
+  name: '',
+  code: '',
+  address: '',
+  phone: '',
+  email: '',
+  ncf_series: '',
+  warehouse: '',
+  is_main: false,
+  is_active: true,
+  sequence_start_number: '1',
+  sequence_current_number: '0',
+  sequence_end_number: '999999',
+  sequence_expiry_date: '',
+}
+
+const sequenceAlertStyles = {
+  ok: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  warning: 'border-amber-200 bg-amber-50 text-amber-700',
+  critical: 'border-orange-200 bg-orange-50 text-orange-700',
+  exhausted: 'border-red-200 bg-red-50 text-red-700',
+  expired: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700',
+}
+
+const formatSequenceValue = (value) => {
+  const numeric = Number.parseInt(value, 10)
+  if (!Number.isFinite(numeric)) return '0'
+  return numeric.toLocaleString('es-DO')
+}
+
 export default function SucursalesModal({ empresa, onClose }) {
+  const queryClient = useQueryClient()
   const [sucursales, setSucursales] = useState([])
-  const [stats, setStats] = useState({ total: 0, active: 0, main: 0 })
+  const [stats, setStats] = useState({ total: 0, active: 0, main: 0, sequence_alerts: 0 })
   const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
   const [showForm, setShowForm] = useState(false)
   const [editingSucursal, setEditingSucursal] = useState(null)
+  const [formData, setFormData] = useState(emptyForm)
+  const [formErrors, setFormErrors] = useState({})
   const { getToken } = useAuthStore()
 
-  // FormData con los nuevos nombres de columna
-  const emptyForm = {
-    name: '',
-    code: '',
-    address: '',
-    phone: '',
-    email: '',
-    ncf_series: '',
-    warehouse: '',
-    is_main: false,
-    is_active: true
-  }
-  const [formData, setFormData] = useState(emptyForm)
+  const fetchSucursales = useCallback(async () => {
+    if (!empresa?.id) return
 
-  useEffect(() => { fetchSucursales() }, [empresa.id])
-
-  const fetchSucursales = async () => {
     setLoading(true)
     try {
       const token = getToken()
-      // Nuevo endpoint: /branches con company_id
       const response = await fetch(`${API_URL}/branches?company_id=${empresa.id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       })
       if (!response.ok) throw new Error('Error al cargar sucursales')
 
       const data = await response.json()
-      if (data.success) {
-        setSucursales(data.data || [])
-        // Stats calculados desde los nuevos nombres: is_active, is_main
-        const all = data.data || []
-        setStats({
-          total: all.length,
-          active: all.filter(s => s.is_active).length,
-          main: all.filter(s => s.is_main).length
-        })
-      } else {
-        throw new Error(data.error)
-      }
-    } catch (error) {
-      toast.error('Error al cargar sucursales')
-    } finally { setLoading(false) }
-  }
+      if (!data.success) throw new Error(data.error || 'Error al cargar sucursales')
 
-  const handleInputChange = (e) => {
-    const { name, value, type, checked } = e.target
-    setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }))
-  }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    try {
-      const token = getToken()
-      // Nuevos endpoints: /branches (POST) o /branches/:id (PUT)
-      const url = editingSucursal
-        ? `${API_URL}/branches/${editingSucursal.id}`
-        : `${API_URL}/branches`
-      const method = editingSucursal ? 'PUT' : 'POST'
-
-      // company_id en lugar de empresa_id
-      const payload = { ...formData, company_id: empresa.id }
-
-      const response = await fetch(url, {
-        method,
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+      const all = data.data || []
+      const backendStats = data.stats || {}
+      setSucursales(all)
+      setStats({
+        total: backendStats.total ?? all.length,
+        active: backendStats.active ?? all.filter((item) => item.is_active).length,
+        main: backendStats.main ?? all.filter((item) => item.is_main).length,
+        sequence_alerts:
+          backendStats.sequence_alerts ??
+          all.filter((item) => ['warning', 'critical', 'exhausted', 'expired'].includes(item.invoice_sequence?.alert_level)).length,
       })
-      const data = await response.json()
-
-      if (!response.ok || !data.success) throw new Error(data.error || 'Error al guardar sucursal')
-
-      toast.success(editingSucursal ? 'Sucursal actualizada' : 'Sucursal creada')
-      fetchSucursales()
-      resetForm()
     } catch (error) {
-      toast.error(error.message)
+      console.error('Error fetching branches:', error)
+      toast.error(error.message || 'Error al cargar sucursales')
+    } finally {
+      setLoading(false)
+    }
+  }, [empresa?.id, getToken])
+
+  useEffect(() => {
+    void fetchSucursales()
+  }, [fetchSucursales])
+
+  const resetForm = () => {
+    setFormData(emptyForm)
+    setFormErrors({})
+    setEditingSucursal(null)
+    setShowForm(false)
+  }
+
+  const handleInputChange = (event) => {
+    const { name, value, type, checked } = event.target
+    setFormData((current) => ({
+      ...current,
+      [name]: type === 'checkbox' ? checked : value,
+    }))
+    if (name === 'email' && formErrors.email) {
+      setFormErrors((current) => ({ ...current, email: '' }))
     }
   }
 
   const handleEdit = (sucursal) => {
+    const sequence = sucursal.invoice_sequence || {}
     setEditingSucursal(sucursal)
-    // Mapear desde los nuevos nombres de columna
     setFormData({
       name: sucursal.name || '',
       code: sucursal.code || '',
@@ -103,255 +133,508 @@ export default function SucursalesModal({ empresa, onClose }) {
       email: sucursal.email || '',
       ncf_series: sucursal.ncf_series || '',
       warehouse: sucursal.warehouse || '',
-      is_main: sucursal.is_main || false,
-      is_active: sucursal.is_active !== false
+      is_main: Boolean(sucursal.is_main),
+      is_active: sucursal.is_active !== false,
+      sequence_start_number: String(sequence.start_number ?? 1),
+      sequence_current_number: String(sequence.current_number ?? 0),
+      sequence_end_number: String(sequence.end_number ?? 999999),
+      sequence_expiry_date: sequence.expiry_date || '',
     })
+    setFormErrors({})
     setShowForm(true)
   }
 
   const handleDelete = async (sucursalId) => {
     if (!confirm('¿Estás seguro de desactivar esta sucursal?')) return
+
     try {
       const token = getToken()
-      // Nuevo endpoint: /branches/:id
       const response = await fetch(`${API_URL}/branches/${sucursalId}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       })
       const data = await response.json()
-      if (!response.ok || !data.success) throw new Error(data.error)
+      if (!response.ok || !data.success) throw new Error(data.error || 'Error al desactivar sucursal')
       toast.success('Sucursal desactivada')
-      fetchSucursales()
-    } catch (error) { toast.error(error.message) }
+      await fetchSucursales()
+      await invalidateBranchWorkspace(queryClient, empresa.id)
+    } catch (error) {
+      toast.error(error.message || 'Error al desactivar sucursal')
+    }
   }
 
-  const resetForm = () => { setFormData(emptyForm); setEditingSucursal(null); setShowForm(false) }
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    const emailError = getEmailValidationMessage(formData.email)
+
+    if (emailError) {
+      setFormErrors({ email: emailError })
+      toast.error(emailError)
+      return
+    }
+
+    setFormErrors({})
+    setSubmitting(true)
+
+    try {
+      const token = getToken()
+      const payload = {
+        ...formData,
+        company_id: empresa.id,
+      }
+
+      const endpoint = editingSucursal
+        ? `${API_URL}/branches/${editingSucursal.id}`
+        : `${API_URL}/branches`
+      const method = editingSucursal ? 'PUT' : 'POST'
+
+      const response = await fetch(endpoint, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      })
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || 'Error al guardar sucursal')
+      }
+
+      toast.success(editingSucursal ? 'Sucursal actualizada' : 'Sucursal creada')
+      await fetchSucursales()
+      await invalidateBranchWorkspace(queryClient, empresa.id)
+      resetForm()
+    } catch (error) {
+      toast.error(error.message || 'Error al guardar sucursal')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const renderSequenceAlert = (sequence) => {
+    if (!sequence) {
+      return (
+        <span className="rounded-full border border-secondary-300 bg-secondary-50 px-3 py-1 text-xs font-semibold text-dark-light">
+          Secuencia pendiente
+        </span>
+      )
+    }
+
+    const alertLevel = sequence.alert_level || 'ok'
+    const labelMap = {
+      ok: 'Operativa',
+      warning: 'Quedan pocos números',
+      critical: 'Secuencia crítica',
+      exhausted: 'Secuencia agotada',
+      expired: 'Secuencia vencida',
+    }
+
+    return (
+      <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${sequenceAlertStyles[alertLevel] || sequenceAlertStyles.ok}`}>
+        {labelMap[alertLevel]}
+      </span>
+    )
+  }
+
+  const bodyMaxHeight = showForm ? 'max-h-[calc(90vh-13.5rem)]' : 'max-h-[calc(90vh-15rem)]'
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden">
-        {/* Header */}
-        <div className="bg-gradient-to-r from-primary-500 to-secondary-500 p-6 text-dark-DEFAULT">
-          <div className="flex justify-between items-start">
-            <div>
-              <h2 className="text-2xl font-bold mb-1">Gestionar Sucursales</h2>
-              {/* legal_name en lugar de razon_social */}
-              <p className="text-dark-light">{empresa.legal_name}</p>
-            </div>
-            <button onClick={onClose} className="p-2 hover:bg-white/20 rounded-lg transition">
-              <X className="h-6 w-6" />
-            </button>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-3 gap-4 mt-6">
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
-              <div className="text-sm opacity-90 mb-1">Total</div>
-              <div className="text-3xl font-bold">{stats.total}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
-              <div className="text-sm opacity-90 mb-1">Activas</div>
-              <div className="text-3xl font-bold">{stats.active}</div>
-            </div>
-            <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4">
-              <div className="text-sm opacity-90 mb-1">Principal</div>
-              <div className="text-3xl font-bold">{stats.main}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Body */}
-        <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(90vh - 280px)' }}>
-          {!showForm ? (
-            <>
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-lg font-semibold text-dark-DEFAULT">Sucursales ({sucursales.length})</h3>
-                <button onClick={() => setShowForm(true)}
-                  className="flex items-center space-x-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT px-4 py-2 rounded-lg font-semibold transition">
-                  <Plus className="h-5 w-5" /><span>Nueva Sucursal</span>
-                </button>
+    <div className="fixed inset-0 z-50 bg-black/55 p-4">
+      <div className="flex h-full items-center justify-center overflow-y-auto">
+        <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div className="bg-gradient-to-r from-primary-500 to-secondary-500 p-6 text-dark-DEFAULT">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold">Gestionar sucursales</h2>
+                <p className="mt-1 text-sm text-dark-light">{empresa.legal_name}</p>
               </div>
+              <button onClick={onClose} className="rounded-lg p-2 transition hover:bg-white/20">
+                <X className="h-6 w-6" />
+              </button>
+            </div>
 
-              {loading ? (
-                <div className="text-center py-12">
-                  <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-primary-500 border-r-transparent"></div>
-                  <p className="mt-4 text-dark-light">Cargando sucursales...</p>
-                </div>
-              ) : sucursales.length === 0 ? (
-                <div className="text-center py-12">
-                  <Building2 className="h-16 w-16 text-dark-light mx-auto mb-4" />
-                  <p className="text-dark-light">No hay sucursales registradas</p>
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {sucursales.map((sucursal) => (
-                    <div key={sucursal.id}
-                      className={`border-2 rounded-xl p-4 transition ${sucursal.is_active ? 'border-secondary-300 bg-white hover:border-primary-500' : 'border-gray-300 bg-gray-50 opacity-60'}`}>
-                      <div className="flex justify-between items-start">
-                        <div className="flex-1">
-                          <div className="flex items-center space-x-2 mb-2">
-                            {/* name en lugar de nombre */}
-                            <h4 className="font-bold text-dark-DEFAULT text-lg">{sucursal.name}</h4>
-                            {/* is_main en lugar de is_principal */}
-                            {sucursal.is_main && (
-                              <span className="flex items-center space-x-1 bg-primary-500 text-dark-DEFAULT text-xs px-2 py-1 rounded-full font-semibold">
-                                <Star className="h-3 w-3 fill-current" /><span>Principal</span>
-                              </span>
-                            )}
-                            {!sucursal.is_active && (
-                              <span className="bg-red-100 text-red-600 text-xs px-2 py-1 rounded-full font-semibold">Inactiva</span>
-                            )}
-                          </div>
+            <div className="mt-6 grid gap-4 md:grid-cols-4">
+              <div className="rounded-xl bg-white/12 p-4 backdrop-blur-sm">
+                <p className="text-sm opacity-90">Total</p>
+                <p className="mt-2 text-3xl font-bold">{stats.total}</p>
+              </div>
+              <div className="rounded-xl bg-white/12 p-4 backdrop-blur-sm">
+                <p className="text-sm opacity-90">Activas</p>
+                <p className="mt-2 text-3xl font-bold">{stats.active}</p>
+              </div>
+              <div className="rounded-xl bg-white/12 p-4 backdrop-blur-sm">
+                <p className="text-sm opacity-90">Principal</p>
+                <p className="mt-2 text-3xl font-bold">{stats.main}</p>
+              </div>
+              <div className="rounded-xl bg-white/12 p-4 backdrop-blur-sm">
+                <p className="text-sm opacity-90">Alertas de numeración</p>
+                <p className="mt-2 text-3xl font-bold">{stats.sequence_alerts}</p>
+              </div>
+            </div>
+          </div>
 
-                          <div className="grid grid-cols-2 gap-4 text-sm">
-                            {/* code en lugar de codigo */}
-                            {sucursal.code && (
-                              <div className="flex items-center space-x-2 text-dark-light">
-                                <FileText className="h-4 w-4" />
-                                <span>Código: <strong>{sucursal.code}</strong></span>
+          <div className={`overflow-y-auto p-6 ${bodyMaxHeight}`}>
+            {!showForm ? (
+              <>
+                <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <h3 className="text-lg font-semibold text-dark-DEFAULT">Sucursales ({sucursales.length})</h3>
+                    <p className="mt-1 text-sm text-dark-light">
+                      Cada sucursal mantiene su almacén, prefijo operativo y control de numeración asociado.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowForm(true)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 font-semibold text-dark-DEFAULT transition hover:bg-primary-600"
+                  >
+                    <Plus className="h-5 w-5" />
+                    <span>Nueva sucursal</span>
+                  </button>
+                </div>
+
+                {loading ? (
+                  <div className="py-12 text-center">
+                    <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-primary-500 border-r-transparent" />
+                    <p className="mt-4 text-dark-light">Cargando sucursales...</p>
+                  </div>
+                ) : sucursales.length === 0 ? (
+                  <div className="py-12 text-center">
+                    <Building2 className="mx-auto mb-4 h-16 w-16 text-dark-light" />
+                    <p className="text-dark-light">No hay sucursales registradas</p>
+                  </div>
+                ) : (
+                  <div className="grid gap-4">
+                    {sucursales.map((sucursal) => {
+                      const sequence = sucursal.invoice_sequence
+
+                      return (
+                        <div
+                          key={sucursal.id}
+                          className={`rounded-2xl border-2 p-5 transition ${
+                            sucursal.is_active
+                              ? 'border-secondary-300 bg-white hover:border-primary-500'
+                              : 'border-gray-300 bg-gray-50 opacity-70'
+                          }`}
+                        >
+                          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                            <div className="flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="text-lg font-bold text-dark-DEFAULT">{sucursal.name}</h4>
+                                {sucursal.is_main ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-primary-500 px-2.5 py-1 text-xs font-semibold text-dark-DEFAULT">
+                                    <Star className="h-3 w-3 fill-current" />
+                                    <span>Principal</span>
+                                  </span>
+                                ) : null}
+                                {!sucursal.is_active ? (
+                                  <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">Inactiva</span>
+                                ) : null}
+                                {renderSequenceAlert(sequence)}
                               </div>
-                            )}
-                            {/* ncf_series en lugar de serie_ncf */}
-                            {sucursal.ncf_series && (
-                              <div className="flex items-center space-x-2 text-dark-light">
-                                <FileText className="h-4 w-4" />
-                                <span>Serie NCF: <strong>{sucursal.ncf_series}</strong></span>
+
+                              <div className="mt-4 grid gap-3 text-sm text-dark-light md:grid-cols-2 xl:grid-cols-3">
+                                {sucursal.code ? (
+                                  <div className="flex items-center gap-2">
+                                    <Hash className="h-4 w-4 text-primary-600" />
+                                    <span>Código: <strong>{sucursal.code}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sequence ? (
+                                  <div className="flex items-center gap-2">
+                                    <FileText className="h-4 w-4 text-primary-600" />
+                                    <span>Prefijo: <strong>{sequence.prefix}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sucursal.warehouse ? (
+                                  <div className="flex items-center gap-2">
+                                    <Package className="h-4 w-4 text-primary-600" />
+                                    <span>Almacén: <strong>{sucursal.warehouse}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sequence ? (
+                                  <div className="flex items-center gap-2">
+                                    <FileText className="h-4 w-4 text-primary-600" />
+                                    <span>Próxima factura: <strong>{sequence.next_invoice_number}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sequence ? (
+                                  <div className="flex items-center gap-2">
+                                    <AlertTriangle className="h-4 w-4 text-primary-600" />
+                                    <span>Disponibles: <strong>{formatSequenceValue(sequence.remaining_numbers)}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sequence?.expiry_date ? (
+                                  <div className="flex items-center gap-2">
+                                    <CalendarDays className="h-4 w-4 text-primary-600" />
+                                    <span>Vence: <strong>{sequence.expiry_date}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sucursal.ncf_series ? (
+                                  <div className="flex items-center gap-2">
+                                    <FileText className="h-4 w-4 text-primary-600" />
+                                    <span>Serie: <strong>{sucursal.ncf_series}</strong></span>
+                                  </div>
+                                ) : null}
+                                {sucursal.phone ? (
+                                  <div className="flex items-center gap-2">
+                                    <Phone className="h-4 w-4 text-primary-600" />
+                                    <span>{sucursal.phone}</span>
+                                  </div>
+                                ) : null}
+                                {sucursal.email ? (
+                                  <div className="flex items-center gap-2">
+                                    <Mail className="h-4 w-4 text-primary-600" />
+                                    <span>{sucursal.email}</span>
+                                  </div>
+                                ) : null}
+                                {sucursal.address ? (
+                                  <div className="flex items-center gap-2 md:col-span-2 xl:col-span-3">
+                                    <MapPin className="h-4 w-4 text-primary-600" />
+                                    <span>{sucursal.address}</span>
+                                  </div>
+                                ) : null}
                               </div>
-                            )}
-                            {/* address en lugar de direccion */}
-                            {sucursal.address && (
-                              <div className="flex items-center space-x-2 text-dark-light col-span-2">
-                                <MapPin className="h-4 w-4" /><span>{sucursal.address}</span>
-                              </div>
-                            )}
-                            {/* phone en lugar de telefono */}
-                            {sucursal.phone && (
-                              <div className="flex items-center space-x-2 text-dark-light">
-                                <Phone className="h-4 w-4" /><span>{sucursal.phone}</span>
-                              </div>
-                            )}
-                            {sucursal.email && (
-                              <div className="flex items-center space-x-2 text-dark-light">
-                                <Mail className="h-4 w-4" /><span>{sucursal.email}</span>
-                              </div>
-                            )}
+                            </div>
+
+                            <div className="flex gap-2 lg:ml-4">
+                              <button
+                                onClick={() => handleEdit(sucursal)}
+                                className="rounded-lg p-2 transition hover:bg-primary-100"
+                                title="Editar"
+                              >
+                                <Edit2 className="h-5 w-5 text-primary-600" />
+                              </button>
+                              {!sucursal.is_main ? (
+                                <button
+                                  onClick={() => handleDelete(sucursal.id)}
+                                  className="rounded-lg p-2 transition hover:bg-red-100"
+                                  title="Desactivar"
+                                >
+                                  <Trash2 className="h-5 w-5 text-red-600" />
+                                </button>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="mb-6 flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-lg font-semibold text-dark-DEFAULT">
+                      {editingSucursal ? 'Editar sucursal' : 'Nueva sucursal'}
+                    </h3>
+                    <p className="mt-1 text-sm text-dark-light">
+                      Define datos operativos, almacén y límites de numeración desde una sola vista.
+                    </p>
+                  </div>
+                  <button onClick={resetForm} className="text-dark-light transition hover:text-dark-DEFAULT">
+                    <X className="h-6 w-6" />
+                  </button>
+                </div>
 
-                        <div className="flex space-x-2 ml-4">
-                          <button onClick={() => handleEdit(sucursal)}
-                            className="p-2 hover:bg-primary-100 rounded-lg transition" title="Editar">
-                            <Edit2 className="h-5 w-5 text-primary-600" />
-                          </button>
-                          {/* is_main en lugar de is_principal */}
-                          {!sucursal.is_main && (
-                            <button onClick={() => handleDelete(sucursal.id)}
-                              className="p-2 hover:bg-red-100 rounded-lg transition" title="Desactivar">
-                              <Trash2 className="h-5 w-5 text-red-600" />
-                            </button>
-                          )}
-                        </div>
+                <form onSubmit={handleSubmit} className="space-y-6">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">
+                        Nombre <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="name"
+                        value={formData.name}
+                        onChange={handleInputChange}
+                        className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">Código</label>
+                      <input
+                        type="text"
+                        name="code"
+                        value={formData.code}
+                        onChange={handleInputChange}
+                        placeholder="Ej: SUC01"
+                        className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-sm font-semibold text-dark-light">Dirección</label>
+                    <textarea
+                      name="address"
+                      value={formData.address}
+                      onChange={handleInputChange}
+                      rows={3}
+                      className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">Teléfono</label>
+                      <input
+                        type="tel"
+                        name="phone"
+                        value={formData.phone}
+                        onChange={handleInputChange}
+                        placeholder="809-555-1234"
+                        className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">Email</label>
+                      <input
+                        type="text"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleInputChange}
+                        inputMode="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        autoComplete="email"
+                        spellCheck={false}
+                        className={`w-full rounded-lg border-2 px-4 py-3 focus:border-primary-500 focus:outline-none ${formErrors.email ? 'border-red-500' : 'border-secondary-300'}`}
+                      />
+                      {formErrors.email ? <p className="mt-1 text-sm font-semibold text-red-600">{formErrors.email}</p> : null}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">Serie / prefijo visible</label>
+                      <input
+                        type="text"
+                        name="ncf_series"
+                        value={formData.ncf_series}
+                        onChange={handleInputChange}
+                        placeholder="Ej: B01"
+                        className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">Almacén</label>
+                      <input
+                        type="text"
+                        name="warehouse"
+                        value={formData.warehouse}
+                        onChange={handleInputChange}
+                        placeholder="Ej: ALM-PRINCIPAL"
+                        className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5">
+                    <div className="flex items-start gap-3">
+                      <FileText className="mt-0.5 h-5 w-5 text-primary-600" />
+                      <div className="flex-1">
+                        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Numeración operativa</p>
+                        <p className="mt-2 text-sm leading-6 text-dark-light">
+                          Billify usa esta secuencia para generar los números de factura de la sucursal. El prefijo se toma de la serie o del código.
+                        </p>
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-lg font-semibold text-dark-DEFAULT">
-                  {editingSucursal ? 'Editar Sucursal' : 'Nueva Sucursal'}
-                </h3>
-                <button onClick={resetForm} className="text-dark-light hover:text-dark-DEFAULT">
-                  <X className="h-6 w-6" />
-                </button>
-              </div>
 
-              <form onSubmit={handleSubmit} className="space-y-6">
-                {/* name / code en lugar de nombre / codigo */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
-                      Nombre <span className="text-red-500">*</span>
+                    <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-dark-light">Número inicial</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="sequence_start_number"
+                          value={formData.sequence_start_number}
+                          onChange={handleInputChange}
+                          className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-dark-light">Último usado</label>
+                        <input
+                          type="number"
+                          min="0"
+                          name="sequence_current_number"
+                          value={formData.sequence_current_number}
+                          onChange={handleInputChange}
+                          className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-dark-light">Límite final</label>
+                        <input
+                          type="number"
+                          min="1"
+                          name="sequence_end_number"
+                          value={formData.sequence_end_number}
+                          onChange={handleInputChange}
+                          className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold text-dark-light">Vencimiento</label>
+                        <input
+                          type="date"
+                          name="sequence_expiry_date"
+                          value={formData.sequence_expiry_date}
+                          onChange={handleInputChange}
+                          className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-6">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        name="is_main"
+                        checked={formData.is_main}
+                        onChange={handleInputChange}
+                        className="h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
+                      />
+                      <span className="text-sm font-semibold text-dark-light">Sucursal principal</span>
                     </label>
-                    <input type="text" name="name" value={formData.name} onChange={handleInputChange}
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" required />
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        name="is_active"
+                        checked={formData.is_active}
+                        onChange={handleInputChange}
+                        className="h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
+                      />
+                      <span className="text-sm font-semibold text-dark-light">Activa</span>
+                    </label>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">Código</label>
-                    <input type="text" name="code" value={formData.code} onChange={handleInputChange}
-                      placeholder="Ej: SUC01"
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
-                  </div>
-                </div>
 
-                {/* address en lugar de direccion */}
-                <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Dirección</label>
-                  <textarea name="address" value={formData.address} onChange={handleInputChange} rows={2}
-                    className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
-                </div>
-
-                {/* phone / email en lugar de telefono / email */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">Teléfono</label>
-                    <input type="tel" name="phone" value={formData.phone} onChange={handleInputChange}
-                      placeholder="809-XXX-XXXX"
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
+                  <div className="flex justify-end gap-4 border-t-2 border-secondary-200 pt-4">
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="rounded-lg border-2 border-secondary-300 px-6 py-3 font-semibold text-dark-light transition hover:bg-secondary-100"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="inline-flex items-center gap-2 rounded-lg bg-primary-500 px-6 py-3 font-semibold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <Save className="h-5 w-5" />
+                      <span>{submitting ? 'Guardando...' : editingSucursal ? 'Actualizar' : 'Guardar sucursal'}</span>
+                    </button>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">Email</label>
-                    <input type="email" name="email" value={formData.email} onChange={handleInputChange}
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
-                  </div>
-                </div>
-
-                {/* ncf_series / warehouse en lugar de serie_ncf / almacen */}
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">Serie NCF</label>
-                    <input type="text" name="ncf_series" value={formData.ncf_series} onChange={handleInputChange}
-                      placeholder="Ej: B01" maxLength={10}
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">Almacén</label>
-                    <input type="text" name="warehouse" value={formData.warehouse} onChange={handleInputChange}
-                      placeholder="Ej: ALM01"
-                      className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
-                  </div>
-                </div>
-
-                {/* is_main en lugar de is_principal */}
-                <div className="flex space-x-6">
-                  <label className="flex items-center space-x-2 cursor-pointer">
-                    <input type="checkbox" name="is_main" checked={formData.is_main} onChange={handleInputChange}
-                      className="w-5 h-5 text-primary-500 border-2 border-secondary-300 rounded focus:ring-primary-500" />
-                    <span className="text-sm font-semibold text-dark-light">Sucursal Principal</span>
-                  </label>
-                  <label className="flex items-center space-x-2 cursor-pointer">
-                    <input type="checkbox" name="is_active" checked={formData.is_active} onChange={handleInputChange}
-                      className="w-5 h-5 text-primary-500 border-2 border-secondary-300 rounded focus:ring-primary-500" />
-                    <span className="text-sm font-semibold text-dark-light">Activa</span>
-                  </label>
-                </div>
-
-                <div className="flex justify-end space-x-4 pt-4 border-t-2 border-secondary-200">
-                  <button type="button" onClick={resetForm}
-                    className="px-6 py-2 border-2 border-secondary-300 text-dark-light rounded-lg font-semibold hover:bg-secondary-100 transition">
-                    Cancelar
-                  </button>
-                  <button type="submit"
-                    className="flex items-center space-x-2 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT px-6 py-2 rounded-lg font-semibold transition">
-                    <Save className="h-5 w-5" />
-                    <span>{editingSucursal ? 'Actualizar' : 'Guardar'}</span>
-                  </button>
-                </div>
-              </form>
-            </>
-          )}
+                </form>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

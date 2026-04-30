@@ -74,11 +74,16 @@ export default function ForgotPasswordPage() {
                     Correo Electrónico
                   </label>
                   <input
-                    type="email"
-                    {...register('email')}
-                    className={`w-full px-4 py-3 border-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition ${
-                      errors.email ? 'border-red-500' : 'border-secondary-300'
-                    }`}
+                  type="text"
+                  {...register('email')}
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="email"
+                  spellCheck={false}
+                  className={`w-full px-4 py-3 border-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition ${
+                    errors.email ? 'border-red-500' : 'border-secondary-300'
+                  }`}
                     placeholder="usuario@empresa.com"
                     disabled={isLoading}
                   />

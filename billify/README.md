@@ -1,157 +1,175 @@
-# 🧾 Billify - Sistema de Facturación Electrónica
+# Billify
 
-Sistema completo de facturación electrónica conforme a las regulaciones de la DGII (Dirección General de Impuestos Internos) de República Dominicana.
+Billify es una aplicacion web de facturacion operativa, cobros, reportes y control multiempresa para Republica Dominicana.
 
-## 📋 Descripción del Proyecto
+## Descripcion
 
-Billify es una aplicación web moderna de facturación electrónica que permite a empresas dominicanas:
-- Emitir comprobantes fiscales (NCF)
-- Gestionar clientes, productos y servicios
-- Generar reportes fiscales (606/607)
-- Integración con DGII
-- Control multi-sucursal y multi-usuario
+Billify permite a una empresa:
 
-## 🛠️ Stack Tecnológico
+- Trabajar con varias empresas y una empresa activa global.
+- Gestionar sucursales, miembros, roles y permisos configurables.
+- Mantener catalogos de clientes y productos por sucursal.
+- Crear facturas con impuestos, retenciones, terminos, PDF y verificacion publica.
+- Registrar pagos, cuentas por cobrar, recordatorios y cobro online opcional con Stripe.
+- Generar reportes de ventas, ingresos, clientes, productos e ITBIS.
+- Configurar moneda base, monedas habilitadas, tipos de cambio, branding y plantillas de correo.
+- Descargar respaldos JSON del tenant activo.
+
+## Stack tecnologico
 
 ### Frontend
-- **React 18** - Framework de UI
-- **Vite** - Build tool y dev server
-- **TailwindCSS** - Estilos y diseño
-- **React Router** - Navegación
-- **Zustand** - State management
-- **React Query** - Data fetching y cache
-- **React Hook Form** - Manejo de formularios
-- **Zod** - Validación de esquemas
+
+- React 18
+- Vite 5
+- React Router DOM 6
+- Zustand
+- TanStack React Query
+- React Hook Form
+- Zod
+- Axios
+- TailwindCSS
+- Lucide React
+- Recharts
+- React Hot Toast
+- Supabase JS
 
 ### Backend
-- **Flask 3.x** - Framework web Python
-- **Flask-RESTX** - API REST con documentación Swagger
-- **SQLAlchemy** - ORM
-- **Flask-JWT-Extended** - Autenticación JWT
-- **Flask-CORS** - CORS handling
-- **Marshmallow** - Serialización/validación
-- **ReportLab** - Generación de PDFs
-- **Celery** - Tasks asíncronas (emails, reportes)
 
-### Base de Datos
-- **Supabase (PostgreSQL)** - Base de datos principal
-- **Supabase Auth** - Sistema de autenticación
-- **Supabase Storage** - Almacenamiento de PDFs y XMLs
+- Flask 3
+- Flask-CORS
+- flask-restx
+- SQLAlchemy
+- Supabase / PostgREST
+- ReportLab
+- OpenPyXL
+- Flask-Mail
+- Pytest
 
-### Herramientas de Desarrollo
-- **ESLint + Prettier** - Linting y formateo
-- **Black** - Formateo Python
-- **Pytest** - Testing backend
-- **Vitest** - Testing frontend
+### Servicios externos
 
-## 📁 Estructura del Proyecto
+- Supabase Auth
+- Supabase Database
+- Supabase Storage
+- SMTP
+- Stripe
 
-```
+## Estructura del proyecto
+
+```text
 billify/
-├── frontend/                 # Aplicación React
-│   ├── src/
-│   │   ├── api/             # Llamadas a API
-│   │   ├── components/      # Componentes reutilizables
-│   │   ├── features/        # Features por módulo
-│   │   ├── hooks/           # Custom hooks
-│   │   ├── layouts/         # Layouts de página
-│   │   ├── pages/           # Páginas de la app
-│   │   ├── store/           # Estado global (Zustand)
-│   │   ├── utils/           # Utilidades
-│   │   └── App.jsx
-│   ├── public/
-│   └── package.json
-│
-├── backend/                  # API Flask
-│   ├── app/
-│   │   ├── models/          # Modelos SQLAlchemy
-│   │   ├── routes/          # Endpoints API
-│   │   ├── services/        # Lógica de negocio
-│   │   ├── schemas/         # Schemas Marshmallow
-│   │   ├── utils/           # Utilidades
-│   │   └── __init__.py
-│   ├── migrations/          # Migraciones Alembic
-│   ├── tests/              # Tests
-│   ├── requirements.txt
-│   └── run.py
-│
-├── docs/                    # Documentación
-│   ├── manual-usuario.md
-│   ├── manual-tecnico.md
-│   ├── analisis-diseno.md
-│   └── acta-proyecto.md
-│
-└── README.md
+  backend/
+    app/
+      core/
+      middleware/
+      models/
+      routes/
+      services/
+      utils/
+    requirements.txt
+    run.py
+  frontend/
+    public/
+    src/
+      api/
+      components/
+      config/
+      hooks/
+      layouts/
+      pages/
+      routes/
+      services/
+      store/
+      utils/
+    package.json
+  docs/
+    manual-tecnico.md
+    manual-usuario.md
+    REQUIREMENTS_STATUS.md
+    DATABASE_SCHEMA.md
+    sql/
 ```
 
-## 🚀 Inicio Rápido
+## Inicio rapido
 
 ### Prerrequisitos
-- Node.js 18+ y npm/yarn
-- Python 3.11+
-- Cuenta de Supabase
-- Git
 
-### Configuración del Frontend
+- Node.js 18+
+- Python 3.11+
+- Proyecto Supabase
+- Variables de entorno configuradas para frontend y backend
+
+### Frontend
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env
-# Configurar variables de entorno en .env
 npm run dev
 ```
 
-### Configuración del Backend
+### Backend
 
 ```bash
 cd backend
 python -m venv venv
-source venv/bin/activate  # En Windows: venv\Scripts\activate
+venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env
-# Configurar variables de entorno en .env
-flask run
+python run.py
 ```
 
-## 📚 Requisitos Funcionales Implementados
+## Estado funcional
 
-- [x] RF-01: Registro de empresa (tenant)
-- [x] RF-02: Gestión de sucursales
-- [x] RF-03: Gestión de usuarios y roles
-- [x] RF-04: Catálogo de clientes
-- [x] RF-05: Catálogo de productos/servicios
-- [ ] RF-06: Gestión de impuestos y retenciones
-- [ ] RF-07: Emisión de comprobantes fiscales (NCF)
-- [ ] RF-08: Factura electrónica
-- [ ] RF-09: Nota de crédito/débito
-- [ ] RF-10: Anulación controlada
-- [ ] RF-11: Envío a DGII o motor fiscal
-- [ ] RF-12: Validación previa (pre-check)
-- [ ] RF-13: Generación PDF/Representación impresa
-- [ ] RF-14: Envío por correo al cliente
-- [ ] RF-15: Pagos y métodos
-- [ ] RF-16: Cuentas por cobrar (CxC)
-- [ ] RF-17: Reporte 606/607
-- [ ] RF-18: Reporte de ventas
-- [ ] RF-19: Reporte de ITBIS e impuestos
-- [ ] RF-20: Integración con inventario opcional
-- [ ] RF-21: Control de numeraciones/series
-- [ ] RF-22: Auditoría de eventos
-- [ ] RF-23: Multi-moneda (opcional)
-- [ ] RF-24: Plantillas y personalización
-- [ ] RF-25: Respaldo/Exportación de datos
+### Completos dentro del alcance actual
 
-## 👥 Equipo de Desarrollo
+- RF-01 Registro de empresa
+- RF-02 Gestion de sucursales
+- RF-03 Gestion de usuarios y roles
+- RF-04 Catalogo de clientes
+- RF-05 Catalogo de productos y servicios
+- RF-06 Gestion de impuestos y retenciones
+- RF-08 Factura
+- RF-09 Nota de credito y debito
+- RF-10 Anulacion controlada
+- RF-12 Validacion previa
+- RF-13 Generacion PDF
+- RF-14 Envio por correo al cliente
+- RF-15 Pagos y metodos
+- RF-16 Cuentas por cobrar
+- RF-18 Reporte de ventas
+- RF-19 Reporte de ITBIS e impuestos
+- RF-20 Integracion con inventario opcional
+- RF-21 Control de numeraciones y series operativas
+- RF-22 Auditoria de eventos
+- RF-23 Multi-moneda
+- RF-24 Plantillas y personalizacion
+- RF-25 Respaldo y exportacion de datos
 
-- Desarrollador Principal: [Ernesto Luis Pichardo German]
-- Fecha de Inicio: Febrero 2025
-- Fecha de Entrega: Mayo 2025
+### Fuera de alcance actual
 
-## 📄 Licencia
+- RF-07 Emision de comprobantes fiscales NCF
+- RF-11 Envio a DGII o motor fiscal
+- RF-17 Reporte 606/607 como cumplimiento fiscal oficial
+- La parte fiscal avanzada de RF-21
 
-Proyecto académico - Politecnico [Instituto Politecnico Parroquial Santa Ana]
+## Validaciones del proyecto
 
-## 📞 Contacto
+- `frontend`: lint estructurado sin errores y build de produccion validado con Vite.
+- `backend`: pruebas `pytest` pasando en `backend/tests/`.
 
-[Erniepichardog@gmail.com]
+## Documentacion util
+
+- `docs/REQUIREMENTS_STATUS.md`
+- `docs/manual-tecnico.md`
+- `docs/manual-usuario.md`
+- `docs/DATABASE_SCHEMA.md`
+- `docs/EMAIL_SETUP.md`
+- `docs/GOOGLE_AUTH_SETUP.md`
+- `docs/STRIPE_SETUP.md`
+
+## Equipo
+
+- Desarrollador principal: Ernesto Luis Pichardo German
+- Proyecto academico - Instituto Politecnico Parroquial Santa Ana
+
+## Contacto
+
+- `Erniepichardog@gmail.com`

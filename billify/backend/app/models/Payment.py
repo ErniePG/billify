@@ -26,10 +26,18 @@ class Payment(BaseModel):
         'invoice_id',
         'amount',
         'payment_method',
+        'payment_source',
+        'currency',
+        'base_currency',
+        'exchange_rate',
+        'amount_base',
         'payment_reference',
+        'external_reference',
+        'external_session_id',
         'payment_date',
         'status',
         'notes',
+        'provider_payload',
         'created_by',
     ]
 
@@ -37,7 +45,12 @@ class Payment(BaseModel):
         'payment_reference',
         'payment_date',
         'status',
+        'currency',
+        'base_currency',
+        'exchange_rate',
+        'amount_base',
         'notes',
+        'provider_payload',
     ]
 
     def _apply_filters(self, query: Any, filters: dict[str, Any] | None = None) -> Any:
@@ -106,7 +119,7 @@ class Payment(BaseModel):
                 '''
                 *,
                 customers:customer_id(id, name, id_number),
-                invoices:invoice_id(id, invoice_number, total, status, issue_date, due_date),
+                invoices:invoice_id(id, invoice_number, total, gross_total, currency, base_currency, exchange_rate, status, issue_date, due_date),
                 users:created_by(first_name, last_name, email)
                 '''
             )
@@ -130,7 +143,7 @@ class Payment(BaseModel):
                 '''
                 *,
                 customers:customer_id(id, name, id_number, email, phone),
-                invoices:invoice_id(id, invoice_number, total, status, issue_date, due_date),
+                invoices:invoice_id(id, invoice_number, total, gross_total, currency, base_currency, exchange_rate, status, issue_date, due_date),
                 users:created_by(first_name, last_name, email)
                 '''
             )
@@ -150,7 +163,7 @@ class Payment(BaseModel):
                 '''
                 *,
                 customers:customer_id(id, name, id_number),
-                invoices:invoice_id(id, invoice_number, total, status),
+                invoices:invoice_id(id, invoice_number, total, gross_total, currency, base_currency, exchange_rate, status),
                 users:created_by(first_name, last_name, email)
                 '''
             )
@@ -161,7 +174,11 @@ class Payment(BaseModel):
         )
         return result.data or []
 
-    def get_applied_totals_by_invoice_ids(self, invoice_ids: list[int]) -> dict[int, Decimal]:
+    def get_applied_totals_by_invoice_ids(
+        self,
+        invoice_ids: list[int],
+        amount_field: str = 'amount',
+    ) -> dict[int, Decimal]:
         """
         Suma los pagos aplicados por factura para calculos de balance.
         """
@@ -170,7 +187,7 @@ class Payment(BaseModel):
 
         result = (
             self._table()
-            .select('invoice_id, amount')
+            .select('invoice_id, amount, amount_base')
             .in_('invoice_id', invoice_ids)
             .eq('status', self.STATUS_APPLIED)
             .execute()
@@ -179,17 +196,49 @@ class Payment(BaseModel):
         totals: dict[int, Decimal] = {}
         for item in result.data or []:
             invoice_id = int(item['invoice_id'])
-            amount = Decimal(str(item.get('amount', 0) or 0))
+            amount = Decimal(str(item.get(amount_field) or item.get('amount') or 0))
             totals[invoice_id] = totals.get(invoice_id, Decimal('0')) + amount
 
         return totals
 
-    def get_total_applied_for_invoice(self, invoice_id: int) -> Decimal:
+    def get_total_applied_for_invoice(self, invoice_id: int, amount_field: str = 'amount') -> Decimal:
         """
         Retorna el total aplicado de una factura.
         """
-        totals = self.get_applied_totals_by_invoice_ids([invoice_id])
+        totals = self.get_applied_totals_by_invoice_ids([invoice_id], amount_field=amount_field)
         return totals.get(invoice_id, Decimal('0'))
+
+    def get_by_external_reference(self, external_reference: str | None) -> dict[str, Any] | None:
+        """
+        Busca un pago por referencia externa del gateway.
+        """
+        if not external_reference:
+            return None
+
+        result = (
+            self._table()
+            .select('*')
+            .eq('external_reference', external_reference)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def get_by_external_session_id(self, external_session_id: str | None) -> dict[str, Any] | None:
+        """
+        Busca un pago por session id externo.
+        """
+        if not external_session_id:
+            return None
+
+        result = (
+            self._table()
+            .select('*')
+            .eq('external_session_id', external_session_id)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0] if result.data else None
 
     def create_payment(self, data: dict[str, Any]) -> dict[str, Any] | None:
         """
@@ -197,6 +246,8 @@ class Payment(BaseModel):
         """
         payment_data = self._filter_allowed_fields(data, self.ALLOWED_CREATE)
         payment_data.setdefault('status', self.STATUS_APPLIED)
+        payment_data.setdefault('payment_source', 'manual')
+        payment_data.setdefault('provider_payload', {})
         return self.create(payment_data)
 
     def update_payment(self, payment_id: int, data: dict[str, Any]) -> dict[str, Any] | None:
@@ -207,3 +258,4 @@ class Payment(BaseModel):
         if not update_data:
             raise ValueError('No valid fields to update')
         return self.update(payment_id, update_data)
+

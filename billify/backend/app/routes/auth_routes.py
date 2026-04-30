@@ -1,4 +1,4 @@
-"""
+﻿"""
 Rutas de Autenticación
 Billify usa Supabase Auth — NO SQLAlchemy, NO Flask-JWT.
 El registro y login ocurre del lado del frontend con el SDK de Supabase.
@@ -8,6 +8,7 @@ Este archivo solo expone endpoints auxiliares que el backend necesita.
 from flask import Blueprint, request, jsonify
 from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
+from app.utils.safe_logging import log_exception
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -49,7 +50,7 @@ def get_current_user():
         return jsonify({'success': True, 'data': user}), 200
 
     except Exception as e:
-        print(f"❌ Error get_current_user: {e}")
+        log_exception('Error get_current_user', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -88,7 +89,7 @@ def update_profile():
         }), 200
 
     except Exception as e:
-        print(f"❌ Error update_profile: {e}")
+        log_exception('Error update_profile', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
@@ -152,7 +153,6 @@ def upload_avatar():
         }), 200
 
     except Exception as e:
-        print(f"❌ Error upload_avatar: {e}")
-        import traceback
-        traceback.print_exc()
+        log_exception('Error upload_avatar', e, include_traceback=True)
         return jsonify({'success': False, 'error': str(e)}), 500
+

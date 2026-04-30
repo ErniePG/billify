@@ -95,7 +95,7 @@ const routeMeta = {
   reportes: {
     kicker: 'Analitica y cumplimiento',
     title: 'Reportes listos para decision',
-    description: 'Genera cortes de ventas, ingresos y fiscalidad con formato descargable.',
+    description: 'Genera cortes de ventas, ingresos y desempeno operativo con formato descargable.',
     ctaLabel: 'Volver al dashboard',
     ctaHref: '/app/dashboard',
   },
@@ -194,73 +194,57 @@ export default function DashboardLayout() {
   return (
     <div className="billify-shell min-h-screen">
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-[264px] transform overflow-hidden border-r border-primary-500/15 text-white transition-transform duration-300 ${
+        className={`fixed inset-y-0 left-0 z-50 w-[228px] transform overflow-hidden border-r border-primary-500/15 text-white transition-transform duration-300 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         style={{
-          backgroundColor: '#202020',
+          backgroundColor: '#1f1f1f',
           backgroundImage:
-            'radial-gradient(circle at top, rgba(255,209,0,0.16), transparent 30%), linear-gradient(180deg, #292929 0%, #202020 42%, #171717 100%)',
+            'radial-gradient(circle at top left, rgba(255,209,0,0.14), transparent 26%)',
           boxShadow: '18px 0 48px -28px rgba(0,0,0,0.55)',
         }}
       >
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.02)_0%,transparent_24%)]" />
         <div className="relative flex h-full flex-col">
           <div className="border-b border-white/10 px-5 pb-4 pt-5">
-            <div className="flex items-start justify-between gap-4">
-              <Link to="/app/dashboard" className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-[18px] border border-primary-500/15 bg-white/5 shadow-[0_14px_32px_-24px_rgba(255,209,0,0.65)]">
-                  <img
-                    src="/branding/billify-logo.png"
-                    alt="Billify"
-                    className="h-11 w-11 scale-[1.35] object-contain"
-                    onError={(event) => {
-                      event.currentTarget.style.display = 'none'
-                      event.currentTarget.nextElementSibling.style.display = 'block'
-                    }}
-                  />
-                  <span className="billify-display hidden text-xl font-bold text-white">B</span>
-                </div>
-                <div className="min-w-0">
-                  <p className="billify-display truncate text-[2rem] font-bold text-white">Billify</p>
-                </div>
+            <div className="relative flex items-center justify-center">
+              <Link to="/app/dashboard" className="flex min-w-0 items-center justify-center rounded-[20px] px-3 py-2">
+                <img
+                  src="/branding/billify-logow.png"
+                  alt="Billify"
+                  className="h-16 w-auto max-w-[176px] object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.28)]"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none'
+                    event.currentTarget.nextElementSibling.style.display = 'block'
+                  }}
+                />
+                <span className="billify-display hidden truncate text-[1.72rem] font-bold text-white">Billify</span>
               </Link>
               <button
                 onClick={() => setSidebarOpen(false)}
-                className="rounded-2xl border border-white/15 bg-white/10 p-2 text-white/80 transition hover:border-primary-500/45 hover:text-white lg:hidden"
+                className="absolute right-0 rounded-2xl border border-white/15 bg-white/10 p-2 text-white/80 transition hover:border-primary-500/45 hover:text-white lg:hidden"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="mt-4 rounded-[20px] border border-white/10 bg-white/5 px-4 py-4">
-              <p className="text-[11px] font-black uppercase tracking-[0.22em] text-primary-200/68">
-                Empresa activa global
-              </p>
-              <p className="mt-2.5 truncate text-[15px] font-bold text-white">{workspaceTitle}</p>
-              <p className="mt-1 text-[11px] uppercase tracking-[0.18em] text-primary-200/75">
-                {hasCompanies ? workspaceRoleLabel : 'Pendiente de configuracion'}
-              </p>
-              {hasCompanies ? (
-                <>
-                  <div className="relative mt-3.5">
-                    <select
-                      value={activeCompanyId || ''}
-                      onChange={(event) => setActiveCompanyId(event.target.value)}
-                      className="w-full appearance-none rounded-2xl border border-white/12 bg-[#2a2a2a] px-4 py-2.5 pr-10 text-sm font-semibold text-white outline-none transition focus:border-primary-500"
-                    >
-                      {companies.map((company) => (
-                        <option key={company.id} value={company.id}>
-                          {company.legal_name}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronRight className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 rotate-90 text-primary-200/70" />
-                  </div>
-                  <p className="mt-3 text-[13px] leading-5 text-primary-100/72">
-                    Todos los módulos usan esta empresa. Cámbiala aquí una sola vez y el resto del panel se actualiza.
-                  </p>
-                </>
-              ) : (
+            {hasCompanies ? (
+              <div className="mt-4 rounded-[18px] border border-white/10 bg-white/[0.04] px-3.5 py-3">
+                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-primary-200/60">
+                  Workspace activo
+                </p>
+                <p className="mt-2 truncate text-[13px] font-bold text-white">{workspaceTitle}</p>
+                <p className="mt-1 text-[10px] uppercase tracking-[0.18em] text-primary-200/72">
+                  {workspaceRoleLabel}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 rounded-[18px] border border-white/10 bg-white/[0.04] px-3.5 py-3.5">
+                <p className="text-[10px] font-black uppercase tracking-[0.22em] text-primary-200/60">
+                  Primer paso
+                </p>
+                <p className="mt-2 text-[12px] leading-5 text-primary-100/72">
+                  Crea tu primera empresa para activar el resto del panel.
+                </p>
                 <button
                   onClick={() => navigate('/app/empresas')}
                   className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-4 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
@@ -268,11 +252,11 @@ export default function DashboardLayout() {
                   <Building2 className="h-4 w-4" />
                   <span>Crear empresa</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 py-4">
+          <div className="scrollbar-hide flex-1 overflow-y-auto px-4 py-4">
             {visibleNavigationSections.map((section) => (
               <div key={section.label} className="mb-5">
                 <p className="px-2 text-[11px] font-black uppercase tracking-[0.24em] text-primary-200/72">
@@ -286,7 +270,7 @@ export default function DashboardLayout() {
                       onMouseEnter={() => preloadRoute(item.href)}
                       onFocus={() => preloadRoute(item.href)}
                       className={({ isActive }) =>
-                        `group flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-[15px] font-semibold transition ${
+                        `group flex items-center justify-between rounded-2xl px-3 py-2.25 text-[13px] font-semibold transition ${
                           isActive
                             ? 'bg-primary-500 text-dark-DEFAULT shadow-[0_18px_34px_-18px_rgba(255,209,0,0.82)]'
                             : 'text-white/92 hover:bg-white/10 hover:text-white'
@@ -316,21 +300,21 @@ export default function DashboardLayout() {
           </div>
 
           <div className="border-t border-white/10 px-4 pb-4 pt-3.5">
-            <div className="rounded-[22px] border border-white/12 bg-[#2a2a2a] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-              <div className="mb-3.5 flex items-center gap-3">
+            <div className="rounded-[20px] border border-white/12 bg-[#262626] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+              <div className="mb-3 flex items-center gap-3">
                 {user?.avatar_url ? (
                   <img
                     src={user.avatar_url}
                     alt={displayName}
-                    className="h-11 w-11 rounded-2xl border border-primary-500/25 object-cover"
+                    className="h-9 w-9 rounded-2xl border border-primary-500/25 object-cover"
                   />
                 ) : (
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary-500 font-black text-dark-DEFAULT">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-primary-500 font-black text-dark-DEFAULT">
                     {(displayName || 'U').charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="truncate text-[15px] font-bold text-white">{displayName}</p>
+                  <p className="truncate text-[13px] font-bold text-white">{displayName}</p>
                   <p className="truncate text-[11px] uppercase tracking-[0.18em] text-primary-200/70">{workspaceRoleLabel}</p>
                 </div>
               </div>
@@ -349,9 +333,9 @@ export default function DashboardLayout() {
         </div>
       </aside>
 
-      <div className={`transition-all duration-300 ${sidebarOpen ? 'lg:pl-[264px]' : 'lg:pl-0'}`}>
+      <div className={`transition-all duration-300 ${sidebarOpen ? 'lg:pl-[228px]' : 'lg:pl-0'}`}>
         <header className="sticky top-0 z-30 border-b border-primary-500/10 bg-white/75 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-[1720px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-7">
+          <div className="mx-auto flex max-w-[1820px] items-center justify-between gap-4 px-4 py-3 sm:px-5 lg:px-6">
             <div className="flex min-w-0 items-start gap-4">
               <button
                 onClick={() => setSidebarOpen((open) => !open)}
@@ -363,10 +347,10 @@ export default function DashboardLayout() {
                 <p className="text-[11px] font-black uppercase tracking-[0.24em] text-primary-700">
                   {currentMeta.kicker}
                 </p>
-                <h1 className="billify-display mt-1 text-[2rem] font-bold text-dark-DEFAULT sm:text-[2.4rem]">
+                <h1 className="billify-display mt-1 text-[1.52rem] font-bold text-dark-DEFAULT sm:text-[1.88rem]">
                   {currentMeta.title}
                 </h1>
-                <p className="mt-1 max-w-3xl text-[15px] leading-6 text-dark-light">
+                <p className="mt-1 max-w-3xl text-[12px] leading-5 text-dark-light">
                   {currentMeta.description}
                 </p>
               </div>
@@ -374,13 +358,13 @@ export default function DashboardLayout() {
 
             <div className="hidden items-center gap-3 lg:flex">
               {hasCompanies ? (
-                <div className="rounded-2xl border border-primary-500/15 bg-white px-4 py-3 text-left shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
+                <div className="rounded-2xl border border-primary-500/15 bg-white px-3.5 py-2.5 text-left shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
                   <p className="text-[11px] font-black uppercase tracking-[0.2em] text-primary-700">Empresa activa global</p>
-                  <div className="relative mt-2 min-w-[280px]">
+                  <div className="relative mt-2 min-w-[226px]">
                     <select
                       value={activeCompanyId || ''}
                       onChange={(event) => setActiveCompanyId(event.target.value)}
-                      className="billify-select pr-12 text-sm font-semibold"
+                      className="billify-select py-2.5 pr-12 text-[12.5px] font-semibold"
                     >
                       {companies.map((company) => (
                         <option key={company.id} value={company.id}>
@@ -393,14 +377,14 @@ export default function DashboardLayout() {
                 </div>
               ) : null}
               {hasCompanies ? (
-                <div className="rounded-2xl border border-primary-500/15 bg-white px-4 py-3 text-left shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
+                <div className="rounded-2xl border border-primary-500/15 bg-white px-3.5 py-2.5 text-left shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
                   <p className="text-[11px] font-black uppercase tracking-[0.2em] text-primary-700">Rol activo</p>
-                  <p className="mt-1 text-sm font-semibold text-dark-DEFAULT">{workspaceRoleLabel}</p>
+                  <p className="mt-1 text-[13px] font-semibold text-dark-DEFAULT">{workspaceRoleLabel}</p>
                 </div>
               ) : null}
-              <div className="rounded-2xl border border-primary-500/15 bg-white px-4 py-3 text-right shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
+              <div className="rounded-2xl border border-primary-500/15 bg-white px-3.5 py-2.5 text-right shadow-[0_12px_26px_-22px_rgba(32,32,32,0.4)]">
                 <p className="text-[11px] font-black uppercase tracking-[0.2em] text-primary-700">Hoy</p>
-                <p className="mt-1 text-sm font-semibold text-dark-DEFAULT">
+                <p className="mt-1 text-[13px] font-semibold text-dark-DEFAULT">
                   {new Date().toLocaleDateString('es-DO', {
                     weekday: 'long',
                     day: 'numeric',
@@ -414,7 +398,7 @@ export default function DashboardLayout() {
                 onMouseEnter={() => preloadRoute(currentMeta.ctaHref)}
                 onFocus={() => preloadRoute(currentMeta.ctaHref)}
                 disabled={!canAccessModule(currentMeta.ctaHref.split('/').filter(Boolean)[1] || 'dashboard')}
-                className="inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-5 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
+                className="inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-3.5 py-2.5 text-[13px] font-bold text-dark-DEFAULT transition hover:bg-primary-600"
               >
                 <span>{currentMeta.ctaLabel}</span>
                 <ChevronRight className="h-4 w-4" />
@@ -432,7 +416,7 @@ export default function DashboardLayout() {
                   <select
                     value={activeCompanyId || ''}
                     onChange={(event) => setActiveCompanyId(event.target.value)}
-                    className="billify-select pr-12 text-sm font-semibold"
+                    className="billify-select pr-12 text-[13px] font-semibold"
                   >
                     {companies.map((company) => (
                       <option key={company.id} value={company.id}>
@@ -443,7 +427,7 @@ export default function DashboardLayout() {
                   <ChevronRight className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 rotate-90 text-dark-light" />
                 </div>
                 <p className="mt-2 text-xs leading-5 text-dark-light">
-                  Esta selección aplica para dashboard, facturas, clientes, productos, pagos, reportes y configuración.
+                  Esta empresa se usa en todo el panel mientras no cambies de contexto.
                 </p>
               </div>
             ) : (
@@ -461,8 +445,8 @@ export default function DashboardLayout() {
           </div>
         </div>
 
-        <main className="px-4 py-5 sm:px-6 lg:px-7">
-          <div className="mx-auto max-w-[1720px]">
+        <main className="px-4 py-5 sm:px-5 lg:px-6">
+          <div className="mx-auto max-w-[1820px]">
             <Outlet />
           </div>
         </main>

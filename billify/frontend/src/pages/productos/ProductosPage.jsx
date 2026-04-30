@@ -10,10 +10,12 @@ import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { productosApi } from '../../hooks/useApi'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { invalidateProductWorkspace, useProductsWorkspaceQuery } from '../../hooks/useWorkspaceQueries'
-import { formatCurrency } from '../../utils/formatters'
+import { extractImageFileFromInput } from '../../utils/fileUploads'
+import { formatBranchName, formatCurrency } from '../../utils/formatters'
 
 const EMPTY_PRODUCTS = []
 const EMPTY_CATEGORIES = []
+const EMPTY_BRANCHES = []
 const EMPTY_PRODUCT_STATS = {
   total: 0,
   productos: 0,
@@ -23,6 +25,7 @@ const EMPTY_PRODUCT_STATS = {
 }
 
 const buildEmptyForm = (defaultTaxRate = 18) => ({
+  branch_id: '',
   code: '', name: '', description: '', category_id: '',
   type: 'producto', price: '', cost: '',
   has_tax: true, tax_rate: defaultTaxRate,
@@ -42,6 +45,8 @@ export default function ProductosPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [productoEditando, setProductoEditando] = useState(null)
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [submittingProduct, setSubmittingProduct] = useState(false)
+  const [selectedBranchId, setSelectedBranchId] = useState('')
 
   // FormData con los nuevos nombres de columna
   const { companySettings } = useCompanySettings(empresaSeleccionada)
@@ -57,13 +62,29 @@ export default function ProductosPage() {
   } = useProductsWorkspaceQuery(empresaSeleccionada)
   const productos = productsWorkspace?.products ?? EMPTY_PRODUCTS
   const categorias = productsWorkspace?.categories ?? EMPTY_CATEGORIES
-  const stats = productsWorkspace?.stats ?? EMPTY_PRODUCT_STATS
+  const sucursales = productsWorkspace?.branches ?? EMPTY_BRANCHES
 
   useEffect(() => {
     if (!error) return
 
     toast.error(error.message || 'Error al cargar productos')
   }, [error])
+
+  useEffect(() => {
+    if (!sucursales.length) {
+      setSelectedBranchId('')
+      return
+    }
+
+    setSelectedBranchId((current) => {
+      if (current && sucursales.some((sucursal) => String(sucursal.id) === String(current))) {
+        return current
+      }
+
+      const principal = sucursales.find((sucursal) => sucursal.is_main)
+      return String((principal || sucursales[0]).id)
+    })
+  }, [sucursales])
 
   const abrirModal = (producto = null) => {
     if (!empresaSeleccionada) { toast.error('Selecciona una empresa primero'); return }
@@ -72,6 +93,7 @@ export default function ProductosPage() {
       setProductoEditando(producto)
       // Mapear desde los nuevos nombres de columna del backend
       setFormData({
+        branch_id: producto.branch_id ? String(producto.branch_id) : '',
         code: producto.code || '',
         name: producto.name || '',
         description: producto.description || '',
@@ -89,12 +111,19 @@ export default function ProductosPage() {
       })
     } else {
       setProductoEditando(null)
-      setFormData(buildEmptyForm(defaultTaxRate))
+      setFormData({
+        ...buildEmptyForm(defaultTaxRate),
+        branch_id: selectedBranchId ? String(selectedBranchId) : '',
+      })
     }
     setIsModalOpen(true)
   }
 
-  const cerrarModal = () => {
+  const cerrarModal = (force = false) => {
+    if (!force && (uploadingImage || submittingProduct)) {
+      return
+    }
+
     setIsModalOpen(false)
     setProductoEditando(null)
     setFormData(buildEmptyForm(defaultTaxRate))
@@ -114,18 +143,30 @@ export default function ProductosPage() {
       toast.error('Tu rol actual no puede gestionar productos en esta empresa')
       return
     }
+    if (!formData.branch_id) {
+      toast.error('Selecciona una sucursal para este producto')
+      return
+    }
+
+    setSubmittingProduct(true)
     try {
-      const body = { ...formData, company_id: empresaSeleccionada }
+      const body = {
+        ...formData,
+        company_id: empresaSeleccionada,
+        branch_id: Number(formData.branch_id),
+      }
       const result = productoEditando
         ? await productosApi.update(productoEditando.id, body)
         : await productosApi.create(body)
       if (result.success) {
         toast.success(productoEditando ? 'Producto actualizado' : 'Producto creado')
-        cerrarModal()
+        cerrarModal(true)
         await invalidateProductWorkspace(queryClient, empresaSeleccionada)
       } else throw new Error(result.error)
     } catch (error) {
-      toast.error(error.message)
+      toast.error(error.message || 'Error al guardar producto')
+    } finally {
+      setSubmittingProduct(false)
     }
   }
 
@@ -146,8 +187,18 @@ export default function ProductosPage() {
   }
 
   const handleImageUpload = async (e) => {
-    const file = e.target.files?.[0]
+    const { file, error } = extractImageFileFromInput(e, {
+      maxSizeMb: 5,
+      tooLargeMessage: 'La imagen no debe superar 5MB',
+    })
+
+    if (error) {
+      toast.error(error)
+      return
+    }
+
     if (!file) return
+
     setUploadingImage(true)
     try {
       const result = await productosApi.uploadImage(file)
@@ -155,21 +206,58 @@ export default function ProductosPage() {
         setFormData(prev => ({ ...prev, image_url: result.data.url }))
         toast.success('Imagen subida')
       } else throw new Error(result.error)
-    } catch { toast.error('Error al subir imagen') }
-    finally { setUploadingImage(false) }
+    } catch (error) {
+      toast.error(error.message || 'Error al subir imagen')
+    } finally {
+      setUploadingImage(false)
+    }
   }
+
+  const blockProductModal = uploadingImage || submittingProduct
 
   const getStockBadge = (producto) => {
     if (!producto.track_stock) return null
+    const lowStockThreshold = Math.max(Number(producto.min_stock || 0), 0)
     if (producto.stock === 0) return <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 border-2 border-red-300">Agotado</span>
-    if (producto.stock < 10) return <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800 border-2 border-yellow-300">Stock Bajo</span>
+    if (lowStockThreshold > 0 && Number(producto.stock || 0) <= lowStockThreshold) {
+      return <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800 border-2 border-yellow-300">Stock Bajo</span>
+    }
     return <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-green-100 text-green-800 border-2 border-green-300">Disponible</span>
   }
+
+  const productosSucursal = useMemo(
+    () => productos.filter((producto) => String(producto.branch_id || '') === String(selectedBranchId || '')),
+    [productos, selectedBranchId]
+  )
+
+  const stats = useMemo(() => {
+    const total = productosSucursal.length
+    const servicios = productosSucursal.filter((producto) => producto.type === 'servicio').length
+    const productosFisicos = total - servicios
+    const valorTotal = productosSucursal.reduce((sum, producto) => (
+      producto.type === 'producto' ? sum + (Number(producto.price || 0) * Number(producto.stock || 0)) : sum
+    ), 0)
+    const stockBajo = productosSucursal.filter((producto) => (
+      producto.type === 'producto' &&
+      producto.track_stock &&
+      Number(producto.min_stock || 0) > 0 &&
+      Number(producto.stock || 0) <= Number(producto.min_stock || 0)
+    )).length
+
+    return {
+      ...EMPTY_PRODUCT_STATS,
+      total,
+      productos: productosFisicos,
+      servicios,
+      valor_total: valorTotal,
+      stock_bajo: stockBajo,
+    }
+  }, [productosSucursal])
 
   // Filtrar usando los nuevos nombres: name, code
   const productosFiltrados = useMemo(
     () =>
-      productos.filter((producto) => {
+      productosSucursal.filter((producto) => {
         const normalizedSearch = searchTerm.trim().toLowerCase()
         const matchSearch =
           !normalizedSearch ||
@@ -178,7 +266,7 @@ export default function ProductosPage() {
         const matchTipo = filterTipo === 'all' || producto.type === filterTipo
         return matchSearch && matchTipo
       }),
-    [filterTipo, productos, searchTerm]
+    [filterTipo, productosSucursal, searchTerm]
   )
 
   return (
@@ -193,7 +281,7 @@ export default function ProductosPage() {
           </div>
           <button
             onClick={() => abrirModal()}
-            disabled={!empresaSeleccionada || !canManageProducts}
+            disabled={!empresaSeleccionada || !canManageProducts || !selectedBranchId}
             className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold py-3 px-6 rounded-xl flex items-center space-x-2 transition transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
           >
             <Plus className="h-5 w-5" /><span>Nuevo Producto</span>
@@ -202,7 +290,7 @@ export default function ProductosPage() {
       </div>
 
       <div className="bg-primary-50/80 rounded-xl shadow-sm border border-primary-500/15 p-4">
-        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Contexto activo</p>
         <p className="mt-2 text-lg font-bold text-dark-DEFAULT">
           {empresaActiva?.trade_name || empresaActiva?.legal_name || 'Sin empresa'}
         </p>
@@ -210,6 +298,30 @@ export default function ProductosPage() {
           Todo el catálogo se carga para esta empresa. Si necesitas cambiar de contexto, usa el selector global del encabezado o del menú lateral.
         </p>
       </div>
+
+      {empresaSeleccionada ? (
+        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6">
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Sucursal de trabajo</p>
+              <p className="mt-2 text-sm text-dark-light">
+                Todo lo que ves y editas debajo pertenece a la sucursal seleccionada.
+              </p>
+            </div>
+            <select
+              value={selectedBranchId}
+              onChange={(event) => setSelectedBranchId(event.target.value)}
+              className="px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold text-dark-DEFAULT"
+            >
+              {sucursales.map((sucursal) => (
+                <option key={sucursal.id} value={sucursal.id}>
+                  {formatBranchName(sucursal)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : null}
 
       {empresaSeleccionada && !canManageProducts ? (
         <div className="rounded-xl border border-primary-500/20 bg-primary-50 px-4 py-3 text-sm text-dark-light">
@@ -266,13 +378,18 @@ export default function ProductosPage() {
         </div>
       ) : isLoading ? (
         <div className="flex items-center justify-center py-12"><Loader2 className="h-8 w-8 text-primary-500 animate-spin" /></div>
+      ) : !selectedBranchId ? (
+        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12 text-center">
+          <Building2 className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
+          <p className="text-dark-light text-lg">Selecciona una sucursal para cargar su catálogo</p>
+        </div>
       ) : productosFiltrados.length === 0 ? (
         <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-12 text-center">
           <Package className="h-16 w-16 mx-auto mb-4 text-dark-light opacity-50" />
-          <p className="text-dark-light text-lg">No hay productos disponibles</p>
+          <p className="text-dark-light text-lg">No hay productos disponibles en esta sucursal</p>
           <button
             onClick={() => abrirModal()}
-            disabled={!empresaSeleccionada || !canManageProducts}
+            disabled={!empresaSeleccionada || !canManageProducts || !selectedBranchId}
             className="mt-4 text-primary-600 hover:text-primary-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Crear primer producto
@@ -361,13 +478,31 @@ export default function ProductosPage() {
                 <h2 className="text-2xl font-bold text-dark-DEFAULT">
                   {productoEditando ? 'Editar Producto' : 'Nuevo Producto'}
                 </h2>
-                <button onClick={cerrarModal} className="text-dark-DEFAULT hover:bg-dark-DEFAULT/10 p-2 rounded-lg transition">
+                <button onClick={() => cerrarModal()} disabled={blockProductModal} className="text-dark-DEFAULT hover:bg-dark-DEFAULT/10 p-2 rounded-lg transition disabled:cursor-not-allowed disabled:opacity-50">
                   <X className="h-6 w-6" />
                 </button>
               </div>
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div>
+                <label className="block text-sm font-semibold text-dark-light mb-2">Sucursal *</label>
+                <select
+                  name="branch_id"
+                  value={formData.branch_id}
+                  onChange={onChange}
+                  className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  required
+                >
+                  <option value="">Selecciona una sucursal</option>
+                  {sucursales.map((sucursal) => (
+                    <option key={sucursal.id} value={sucursal.id}>
+                      {formatBranchName(sucursal)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-semibold text-dark-light mb-2">Tipo *</label>
@@ -493,8 +628,8 @@ export default function ProductosPage() {
                 {formData.image_url && (
                   <img src={formData.image_url} alt="Preview" className="w-full h-40 object-cover rounded-lg mb-2" />
                 )}
-                <label className="flex items-center justify-center w-full px-4 py-3 border-2 border-dashed border-primary-500 rounded-xl cursor-pointer hover:bg-primary-50 transition">
-                  <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={uploadingImage} />
+                <label className={`flex items-center justify-center w-full px-4 py-3 border-2 border-dashed border-primary-500 rounded-xl transition ${blockProductModal ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:bg-primary-50'}`}>
+                  <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={blockProductModal} />
                   {uploadingImage
                     ? <><Loader2 className="h-5 w-5 mr-2 animate-spin text-primary-500" /><span className="font-semibold text-primary-600">Subiendo...</span></>
                     : <><Upload className="h-5 w-5 mr-2 text-primary-500" /><span className="font-semibold text-primary-600">Subir Imagen</span></>
@@ -503,11 +638,11 @@ export default function ProductosPage() {
               </div>
 
               <div className="flex space-x-4 pt-4">
-                <button type="button" onClick={cerrarModal} className="flex-1 px-6 py-3 border-2 border-secondary-300 text-dark-DEFAULT font-bold rounded-xl hover:bg-secondary-100 transition">
+                <button type="button" onClick={() => cerrarModal()} disabled={blockProductModal} className="flex-1 px-6 py-3 border-2 border-secondary-300 text-dark-DEFAULT font-bold rounded-xl hover:bg-secondary-100 transition disabled:cursor-not-allowed disabled:opacity-50">
                   Cancelar
                 </button>
-                <button type="submit" className="flex-1 px-6 py-3 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold rounded-xl transition flex items-center justify-center space-x-2">
-                  <Save className="h-5 w-5" /><span>{productoEditando ? 'Actualizar' : 'Crear'}</span>
+                <button type="submit" disabled={blockProductModal} className="flex-1 px-6 py-3 bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold rounded-xl transition flex items-center justify-center space-x-2 disabled:cursor-not-allowed disabled:opacity-50">
+                  <Save className="h-5 w-5" /><span>{submittingProduct ? 'Guardando...' : productoEditando ? 'Actualizar' : 'Crear'}</span>
                 </button>
               </div>
             </form>

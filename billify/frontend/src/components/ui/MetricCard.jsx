@@ -21,18 +21,18 @@ export default function MetricCard({
     <article className={clsx('billify-kpi-card', className)}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="text-[14px] font-semibold text-dark-light">{label}</p>
-          <p className="mt-2.5 text-[1.85rem] font-black tracking-tight text-dark-DEFAULT">{value}</p>
-          {helper ? <p className="mt-2 text-[14px] leading-6 text-dark-light">{helper}</p> : null}
+          <p className="text-[12px] font-semibold text-dark-light">{label}</p>
+          <p className="mt-1.5 text-[1.38rem] font-black tracking-tight text-dark-DEFAULT">{value}</p>
+          {helper ? <p className="mt-1 text-[12px] leading-5 text-dark-light">{helper}</p> : null}
         </div>
         {Icon ? (
           <div
             className={clsx(
-              'rounded-2xl border border-white/35 p-2.5 shadow-[0_18px_28px_-16px_rgba(0,0,0,0.45)]',
+              'rounded-2xl border border-white/35 p-2 shadow-[0_16px_24px_-18px_rgba(0,0,0,0.45)]',
               toneClasses[tone] || toneClasses.primary
             )}
           >
-            <Icon className="h-5 w-5" />
+            <Icon className="h-[18px] w-[18px]" />
           </div>
         ) : null}
       </div>

@@ -19,7 +19,13 @@ class CompanySetting(BaseModel):
     ALLOWED_FIELDS = [
         'currency',
         'tax_rate',
+        'default_retention_rate',
+        'allow_tax_exempt_customers',
+        'supported_currencies',
+        'exchange_rates',
+        'permission_overrides',
         'payment_terms_days',
+        'default_overdue_policy',
         'default_invoice_notes',
         'invoice_footer',
         'email_reply_to',
@@ -28,6 +34,13 @@ class CompanySetting(BaseModel):
         'auto_send_invoice',
         'attach_pdf_to_email',
         'send_payment_receipt',
+        'invoice_email_subject_template',
+        'invoice_email_message_template',
+        'payment_receipt_subject_template',
+        'payment_receipt_message_template',
+        'stripe_enabled',
+        'stripe_collect_invoice_payments',
+        'stripe_statement_descriptor',
     ]
 
     def get_by_company_id(self, company_id: int) -> dict[str, Any] | None:

@@ -46,6 +46,9 @@ class CompanyRoles:
     # Roles que pueden anular facturas
     VOID_ROLES = [OWNER, ADMIN]
 
+    # Roles que pueden emitir notas de crédito
+    CREDIT_NOTE_ROLES = [OWNER, ADMIN, CONTADOR]
+
     ALL = [OWNER, ADMIN, CONTADOR, CAJERO, VENDEDOR, EMPLEADO]
 
 
@@ -78,14 +81,16 @@ class PaymentMethods:
     CARD = 'tarjeta'
     TRANSFER = 'transferencia'
     CHECK = 'cheque'
+    STRIPE = 'stripe'
 
-    ALL = [CASH, CARD, TRANSFER, CHECK]
+    ALL = [CASH, CARD, TRANSFER, CHECK, STRIPE]
 
     LABELS = {
         CASH: 'Efectivo',
         CARD: 'Tarjeta',
         TRANSFER: 'Transferencia Bancaria',
-        CHECK: 'Cheque'
+        CHECK: 'Cheque',
+        STRIPE: 'Stripe Checkout'
     }
 
 
@@ -153,9 +158,14 @@ class AuditActions:
     EDIT = 'edit'
     VOID = 'void'
     PAY = 'pay'
+    CREDIT_NOTE = 'credit_note'
+    DEBIT_NOTE = 'debit_note'
     SEND_EMAIL = 'send_email'
+    SEND_REMINDER = 'send_reminder'
+    EMAIL_FAILED = 'email_failed'
+    SYSTEM_EVENT = 'system_event'
 
-    ALL = [CREATE, EDIT, VOID, PAY, SEND_EMAIL]
+    ALL = [CREATE, EDIT, VOID, PAY, CREDIT_NOTE, DEBIT_NOTE, SEND_EMAIL, SEND_REMINDER, EMAIL_FAILED, SYSTEM_EVENT]
 
 
 # ============================================================
@@ -206,3 +216,4 @@ PAGINATION_MAX = 100            # Máximo registros por página
 MAX_FILE_SIZE_MB = 5            # Tamaño máximo de archivos en MB
 DEFAULT_CREDIT_DAYS = 30        # Días de crédito por defecto (credit_days en customers)
 DEFAULT_TAX_RATE = 18.00        # Tasa de ITBIS por defecto (tax_rate en products)
+

@@ -5,18 +5,27 @@ Usa ReportLab para crear PDFs con el diseño Sunflower de Billify.
 """
 
 import io
-from pathlib import Path
 from datetime import datetime
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.units import inch
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_RIGHT, TA_CENTER
+from reportlab.graphics.barcode import qr as qr_code
+from reportlab.graphics.shapes import Drawing
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, Image
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 
 from app.models.CompanySetting import CompanySetting
+from app.services.branding_assets import (
+    build_first_available_reportlab_image,
+    default_billify_logo_candidates,
+)
+from app.utils.invoice_verification import (
+    build_invoice_verification_code,
+    build_invoice_verification_url,
+)
 
 
 # ============================================================
@@ -28,12 +37,6 @@ COLOR_DARK_LIGHT = HexColor('#555555')   # Gris oscuro
 COLOR_LIGHT_BG   = HexColor('#FFFBEB')   # Fondo amarillo muy claro
 COLOR_BORDER     = HexColor('#E5D200')   # Borde dorado
 COLOR_GRAY       = HexColor('#9CA3AF')   # Texto secundario
-APP_DIR = Path(__file__).resolve().parent.parent
-PROJECT_DIR = APP_DIR.parent.parent
-BRANDING_DIR = APP_DIR / 'assets' / 'branding'
-FRONTEND_BRANDING_DIR = PROJECT_DIR / 'frontend' / 'public' / 'branding'
-LEGACY_FRONTEND_PUBLIC_DIR = PROJECT_DIR / 'frontend' / 'public'
-
 
 # ============================================================
 # CLASE: InvoicePDFService
@@ -54,34 +57,20 @@ class InvoicePDFService:
         self.tax_rate = 18.0
         self.invoice_footer = 'Gracias por confiar en Billify.'
 
-    def _build_brand_logo(self):
-        """Carga el logo principal desde backend o frontend para reutilizar branding."""
-        candidate_paths = []
-        for filename in ('billify-logo.png', 'billify-logo.jpg', 'billify-logo.jpeg'):
-            candidate_paths.extend([
-                FRONTEND_BRANDING_DIR / filename,
-                BRANDING_DIR / filename,
-                LEGACY_FRONTEND_PUBLIC_DIR / filename,
-            ])
+    def _build_brand_logo(self, company: dict | None = None):
+        """Carga primero el logo de la empresa y luego usa Billify como respaldo."""
+        company = company or {}
+        sources = []
+        if company.get('logo_url'):
+            sources.append(company['logo_url'])
+        sources.extend(default_billify_logo_candidates())
+        return build_first_available_reportlab_image(
+            sources,
+            max_width=2.55 * inch,
+            max_height=0.92 * inch,
+            h_align='LEFT',
+        )
 
-        for logo_path in candidate_paths:
-            if not logo_path.exists():
-                continue
-
-            try:
-                logo = Image(str(logo_path))
-            except Exception:
-                continue
-
-            max_width = 2.55 * inch
-            max_height = 0.92 * inch
-            scale = min(max_width / logo.imageWidth, max_height / logo.imageHeight)
-            logo.drawWidth = logo.imageWidth * scale
-            logo.drawHeight = logo.imageHeight * scale
-            logo.hAlign = 'LEFT'
-            return logo
-
-        return None
 
     def generate(self, invoice: dict) -> bytes:
         """
@@ -94,7 +83,7 @@ class InvoicePDFService:
             bytes: Contenido del PDF listo para enviar o descargar.
         """
         settings = self._get_company_settings(invoice.get('company_id'))
-        self.currency = settings.get('currency', 'RD$')
+        self.currency = invoice.get('currency') or settings.get('currency', 'RD$')
         self.tax_rate = float(settings.get('tax_rate', 18) or 18)
         self.invoice_footer = settings.get('invoice_footer') or 'Gracias por confiar en Billify.'
 
@@ -173,11 +162,14 @@ class InvoicePDFService:
 
         # Columna izquierda — datos empresa
         left = []
-        brand_logo = self._build_brand_logo()
+        brand_logo = self._build_brand_logo(company)
         if brand_logo:
             left.extend([brand_logo, Spacer(1, 8)])
 
-        left.append(Paragraph(company.get('legal_name', 'Empresa'), company_name_style))
+        company_display_name = company.get('trade_name') or company.get('legal_name') or 'Empresa'
+        left.append(Paragraph(company_display_name, company_name_style))
+        if company.get('trade_name') and company.get('legal_name') and company['trade_name'] != company['legal_name']:
+            left.append(Paragraph(company['legal_name'], co_detail_style))
         if company.get('rnc'):
             left.append(Paragraph(f"RNC: {company['rnc']}", co_detail_style))
         if company.get('address'):
@@ -443,8 +435,12 @@ class InvoicePDFService:
     def _build_totals(self, invoice: dict) -> list:
         """Construye el bloque de totales alineado a la derecha."""
         subtotal   = float(invoice.get('subtotal', 0))
+        taxable_subtotal = float(invoice.get('taxable_subtotal', subtotal))
+        exempt_subtotal = float(invoice.get('exempt_subtotal', 0))
         discount   = float(invoice.get('discount_amount', 0))
         tax_amount = float(invoice.get('tax_amount', 0))
+        gross_total = float(invoice.get('gross_total', subtotal + tax_amount - discount))
+        retention_amount = float(invoice.get('retention_amount', 0))
         total      = float(invoice.get('total', 0))
 
         lbl_style = ParagraphStyle(
@@ -469,6 +465,16 @@ class InvoicePDFService:
              Paragraph(self._fmt_money(subtotal), val_style)],
         ]
 
+        if exempt_subtotal > 0:
+            rows.append([
+                Paragraph('Base gravada:', lbl_style),
+                Paragraph(self._fmt_money(taxable_subtotal), val_style)
+            ])
+            rows.append([
+                Paragraph('Monto exento:', lbl_style),
+                Paragraph(self._fmt_money(exempt_subtotal), val_style)
+            ])
+
         if discount > 0:
             rows.append([
                 Paragraph('Descuento:', lbl_style),
@@ -479,6 +485,18 @@ class InvoicePDFService:
             Paragraph(f'ITBIS ({self._format_tax_label(self.tax_rate)}):', lbl_style),
             Paragraph(self._fmt_money(tax_amount), val_style)
         ])
+
+        if gross_total != total or retention_amount > 0:
+            rows.append([
+                Paragraph('Total bruto:', lbl_style),
+                Paragraph(self._fmt_money(gross_total), val_style)
+            ])
+
+        if retention_amount > 0:
+            rows.append([
+                Paragraph('Retencion:', lbl_style),
+                Paragraph(f'- {self._fmt_money(retention_amount)}', val_style)
+            ])
 
         # Separador
         rows.append([
@@ -554,6 +572,9 @@ class InvoicePDFService:
         company_name = company.get('legal_name', 'la empresa')
         generated_at = datetime.now().strftime('%d/%m/%Y %H:%M')
         footer_message = self.invoice_footer or f'Gracias por su preferencia. Para consultas, contacte a {company_name}.'
+        verification_code = self._build_verification_code(invoice)
+        verification_payload = self._build_verification_payload(invoice)
+        verification_qr = self._build_verification_qr(verification_payload)
 
         hr = HRFlowable(
             width='100%', thickness=2,
@@ -567,6 +588,35 @@ class InvoicePDFService:
             'brand', fontSize=8, fontName='Helvetica',
             textColor=COLOR_GRAY, alignment=TA_CENTER
         )
+        verification_title_style = ParagraphStyle(
+            'verification_title', fontSize=8, fontName='Helvetica-Bold',
+            textColor=COLOR_DARK, alignment=TA_CENTER
+        )
+        verification_text_style = ParagraphStyle(
+            'verification_text', fontSize=7, fontName='Helvetica',
+            textColor=COLOR_DARK_LIGHT, alignment=TA_CENTER, leading=10
+        )
+
+        verification_block = Table(
+            [[
+                verification_qr,
+                [
+                    Paragraph('Verificación Billify', verification_title_style),
+                    Spacer(1, 0.04 * inch),
+                    Paragraph(f'Código: {verification_code}', verification_text_style),
+                    Spacer(1, 0.02 * inch),
+                    Paragraph('Escanea este QR o conserva el código para validar esta factura dentro de Billify.', verification_text_style),
+                ],
+            ]],
+            colWidths=[0.95 * inch, 5.95 * inch]
+        )
+        verification_block.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
 
         return [
             hr,
@@ -574,6 +624,8 @@ class InvoicePDFService:
                 footer_message,
                 footer_style
             ),
+            Spacer(1, 0.1 * inch),
+            verification_block,
             Spacer(1, 0.06 * inch),
             Paragraph(
                 f'Documento generado el {generated_at}  ·  Generado por Billify',
@@ -586,7 +638,7 @@ class InvoicePDFService:
     # --------------------------------------------------------
 
     def _fmt_money(self, amount: float) -> str:
-        """Formatea un monto usando la moneda configurada para la empresa."""
+        """Formatea un monto usando la moneda visible de la factura."""
         return f'{self.currency} {amount:,.2f}'
 
     def _format_tax_label(self, tax_rate: float) -> str:
@@ -624,3 +676,23 @@ class InvoicePDFService:
             return f'{parts[2]}/{parts[1]}/{parts[0]}'
         except (IndexError, AttributeError):
             return str(date_str)
+
+    def _build_verification_code(self, invoice: dict) -> str:
+        """Genera un identificador estable para verificar el PDF."""
+        return build_invoice_verification_code(invoice)
+
+    def _build_verification_payload(self, invoice: dict) -> str:
+        """Genera la URL publica codificada en el QR."""
+        return build_invoice_verification_url(invoice)
+
+    def _build_verification_qr(self, payload: str):
+        """Construye el QR de verificación para incrustarlo en el PDF."""
+        qr_widget = qr_code.QrCodeWidget(payload)
+        bounds = qr_widget.getBounds()
+        width = bounds[2] - bounds[0]
+        height = bounds[3] - bounds[1]
+        size = 0.8 * inch
+
+        drawing = Drawing(size, size, transform=[size / width, 0, 0, size / height, 0, 0])
+        drawing.add(qr_widget)
+        return drawing

@@ -15,12 +15,12 @@
 
   html {
     scroll-behavior: smooth;
-    font-size: 15px;
+    font-size: 13px;
   }
 
-  @media (max-width: 1280px) {
+  @media (min-width: 1536px) {
     html {
-      font-size: 16px;
+      font-size: 14px;
     }
   }
 
@@ -79,9 +79,7 @@
 
   .billify-surface {
     @apply relative overflow-hidden rounded-[28px] border border-primary-500/20 backdrop-blur-sm;
-    background:
-      radial-gradient(circle at top right, rgba(255, 209, 0, 0.08), transparent 24%),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 251, 240, 0.96) 100%);
+    background: rgba(255, 255, 255, 0.97);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.8),
       var(--billify-surface-shadow);
@@ -89,8 +87,7 @@
 
   .billify-surface-muted {
     @apply relative overflow-hidden rounded-[26px] border border-primary-500/20 backdrop-blur-sm;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 250, 238, 0.92) 100%);
+    background: rgba(255, 252, 244, 0.96);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.7),
       0 18px 48px -30px rgba(32, 32, 32, 0.28);
@@ -98,8 +95,7 @@
 
   .billify-toolbar {
     @apply rounded-[22px] border border-primary-500/20 p-4 backdrop-blur-sm;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.93) 0%, rgba(255, 250, 239, 0.88) 100%);
+    background: rgba(255, 252, 244, 0.92);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.78),
       0 16px 36px -30px rgba(32, 32, 32, 0.22);
@@ -107,9 +103,7 @@
 
   .billify-kpi-card {
     @apply relative overflow-hidden rounded-[24px] border border-primary-500/20 p-4 backdrop-blur-sm;
-    background:
-      radial-gradient(circle at top right, rgba(255, 209, 0, 0.09), transparent 24%),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 250, 241, 0.94) 100%);
+    background: rgba(255, 255, 255, 0.96);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.8),
       0 20px 44px -34px rgba(32, 32, 32, 0.22);
@@ -126,7 +120,7 @@
   }
 
   .billify-section-label {
-    @apply inline-flex items-center gap-2 rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-[11px] font-black uppercase tracking-[0.24em] text-primary-700;
+    @apply inline-flex items-center gap-2 rounded-full border border-primary-500/20 bg-primary-50 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-primary-700;
   }
 
   .billify-input {

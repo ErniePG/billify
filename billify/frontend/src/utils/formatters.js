@@ -7,7 +7,7 @@
 import { getStoredUserPreferences } from './userPreferences'
 
 // ============================================================
-// MONEDA Y NÚMEROS
+// MONEDA Y N?MEROS
 // ============================================================
 
 /**
@@ -40,7 +40,7 @@ export const formatPercent = (value) => {
 
 /**
  * Formatea una fecha ISO en formato dominicano DD/MM/YYYY.
- * Úsalo para mostrar issue_date, due_date, payment_date, etc.
+ * ?salo para mostrar issue_date, due_date, payment_date, etc.
  * @param {string} dateString - Fecha ISO "2025-02-24"
  * @returns {string} "24/02/2025"
  */
@@ -156,7 +156,7 @@ export const getStatusBadgeClass = (status) => {
 
 /**
  * Formatea un número de identificación dominicano.
- * Úsalo con id_number y id_type de customers (antes identificacion/tipo_identificacion).
+ * ?salo con id_number y id_type de customers (antes identificacion/tipo_identificacion).
  * @param {string} idNumber - id_number sin formato
  * @param {string} idType - id_type: 'cedula' | 'rnc' | 'pasaporte'
  * @returns {string} Número formateado
@@ -217,7 +217,7 @@ export const PRODUCT_TYPE_LABELS = {
 export const formatProductType = (type) => PRODUCT_TYPE_LABELS[type] || type
 
 // ============================================================
-// MÉTODOS DE PAGO
+// M?TODOS DE PAGO
 // ============================================================
 
 /**
@@ -228,7 +228,8 @@ export const PAYMENT_METHOD_LABELS = {
   efectivo: 'Efectivo',
   tarjeta: 'Tarjeta',
   transferencia: 'Transferencia Bancaria',
-  cheque: 'Cheque'
+  cheque: 'Cheque',
+  stripe: 'Stripe Checkout'
 }
 
 export const formatPaymentMethod = (method) => PAYMENT_METHOD_LABELS[method] || method
@@ -240,7 +241,7 @@ export const formatPaymentMethod = (method) => PAYMENT_METHOD_LABELS[method] || 
 /**
  * Retorna el nombre de una sucursal.
  * Usa el campo name (antes nombre en sucursales).
- * Añade "(Principal)" si is_main es true (antes is_principal).
+ * A?ade "(Principal)" si is_main es true (antes is_principal).
  * @param {object} branch - Objeto branch con name e is_main
  */
 export const formatBranchName = (branch) => {
@@ -249,7 +250,7 @@ export const formatBranchName = (branch) => {
 }
 
 // ============================================================
-// NÚMEROS DE FACTURA
+// N?MEROS DE FACTURA
 // ============================================================
 
 /**
@@ -260,7 +261,7 @@ export const formatBranchName = (branch) => {
 export const formatInvoiceNumber = (invoiceNumber) => invoiceNumber || 'N/A'
 
 // ============================================================
-// REGÍMENES FISCALES
+// REG?MENES FISCALES
 // ============================================================
 
 /**
@@ -292,3 +293,4 @@ export const COMPANY_ROLE_LABELS = {
 }
 
 export const formatCompanyRole = (role) => COMPANY_ROLE_LABELS[role] || role
+

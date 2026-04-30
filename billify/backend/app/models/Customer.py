@@ -35,14 +35,15 @@ class Customer(BaseModel):
         'company_id', 'id_type', 'id_number', 'customer_type',
         'name', 'trade_name', 'email', 'phone', 'celular',
         'address', 'city', 'province', 'zip_code', 'country',
-        'has_tax', 'credit_limit', 'credit_days', 'notes', 'created_by'
+        'has_tax', 'retention_rate', 'preferred_currency',
+        'credit_limit', 'credit_days', 'notes', 'created_by'
     ]
 
     ALLOWED_UPDATE = [
         'id_type', 'id_number', 'customer_type', 'name', 'trade_name',
         'email', 'phone', 'celular', 'address', 'city', 'province',
-        'zip_code', 'country', 'has_tax', 'credit_limit', 'credit_days',
-        'notes', 'is_active'
+        'zip_code', 'country', 'has_tax', 'retention_rate',
+        'preferred_currency', 'credit_limit', 'credit_days', 'notes', 'is_active'
     ]
 
     def get_by_company(self, company_id, search=None, customer_type=None):
@@ -87,6 +88,7 @@ class Customer(BaseModel):
         # Valores por defecto
         customer_data.setdefault('customer_type', 'persona')
         customer_data.setdefault('has_tax', True)
+        customer_data.setdefault('retention_rate', 0.00)
         customer_data.setdefault('credit_limit', 0.00)
         customer_data.setdefault('credit_days', 0)
         customer_data.setdefault('country', 'República Dominicana')

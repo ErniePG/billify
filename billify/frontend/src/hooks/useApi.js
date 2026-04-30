@@ -1,3 +1,5 @@
+import { parseApiResponse } from '../utils/apiResponse'
+
 /**
  * useApi.js — Helper centralizado de llamadas a la API
  * 
@@ -37,13 +39,17 @@ const getFileHeaders = () => {
 /** Wrapper genérico de fetch que maneja errores de red */
 const apiFetch = async (url, options = {}) => {
   const response = await fetch(url, options)
-  const data = await response.json()
-  return data
+  return parseApiResponse(response)
 }
 
 // ============================================================
 // EMPRESAS → /companies
 // ============================================================
+export const dashboardApi = {
+  getOverview: (companyId) =>
+    apiFetch(`${API_URL}/dashboard/overview?company_id=${companyId}`, { headers: getHeaders() }),
+}
+
 export const empresasApi = {
   getAll: () =>
     apiFetch(`${API_URL}/companies`, { headers: getHeaders() }),
@@ -64,6 +70,16 @@ export const empresasApi = {
       headers: getHeaders(),
       body: JSON.stringify(data)
     }),
+
+  uploadLogo: (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiFetch(`${API_URL}/companies/upload-logo`, {
+      method: 'POST',
+      headers: getFileHeaders(),
+      body: formData
+    })
+  },
 
   delete: (id) =>
     apiFetch(`${API_URL}/companies/${id}`, {
@@ -189,6 +205,7 @@ export const productosApi = {
     if (params.search) url += `&search=${encodeURIComponent(params.search)}`
     if (params.type) url += `&type=${params.type}`
     if (params.category_id) url += `&category_id=${params.category_id}`
+    if (params.branch_id) url += `&branch_id=${params.branch_id}`
     return apiFetch(url, { headers: getHeaders() })
   },
 
@@ -215,8 +232,11 @@ export const productosApi = {
       headers: getHeaders()
     }),
 
-  getStats: (companyId) =>
-    apiFetch(`${API_URL}/products/stats?company_id=${companyId}`, { headers: getHeaders() }),
+  getStats: (companyId, params = {}) => {
+    let url = `${API_URL}/products/stats?company_id=${companyId}`
+    if (params.branch_id) url += `&branch_id=${params.branch_id}`
+    return apiFetch(url, { headers: getHeaders() })
+  },
 
   getCategories: () =>
     apiFetch(`${API_URL}/categories`, { headers: getHeaders() }),
@@ -252,6 +272,13 @@ export const facturasApi = {
   getById: (id) =>
     apiFetch(`${API_URL}/invoices/${id}`, { headers: getHeaders() }),
 
+  precheck: (data) =>
+    apiFetch(`${API_URL}/invoices/precheck`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
   create: (data) =>
     apiFetch(`${API_URL}/invoices`, {
       method: 'POST',
@@ -269,6 +296,26 @@ export const facturasApi = {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify({ void_reason: voidReason })
+    }),
+
+  createCreditNote: (invoiceId, data) =>
+    apiFetch(`${API_URL}/invoices/${invoiceId}/credit-notes`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  createDebitNote: (invoiceId, data) =>
+    apiFetch(`${API_URL}/invoices/${invoiceId}/debit-notes`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  sendEmail: (invoiceId) =>
+    apiFetch(`${API_URL}/invoices/${invoiceId}/send-email`, {
+      method: 'POST',
+      headers: getHeaders()
     }),
 
   getStats: (companyId) =>
@@ -309,6 +356,12 @@ export const pagosApi = {
 
   getReceivables: (companyId) =>
     apiFetch(`${API_URL}/payments/receivables?company_id=${companyId}`, { headers: getHeaders() }),
+
+  sendReceivableReminder: (invoiceId) =>
+    apiFetch(`${API_URL}/payments/receivables/${invoiceId}/send-reminder`, {
+      method: 'POST',
+      headers: getHeaders()
+    }),
 
   getStats: (companyId) =>
     apiFetch(`${API_URL}/payments/stats?company_id=${companyId}`, { headers: getHeaders() })
@@ -368,7 +421,10 @@ export const configuracionApi = {
       method: 'PUT',
       headers: getHeaders(),
       body: JSON.stringify(data)
-    })
+    }),
+
+  downloadBackupUrl: (companyId) =>
+    `${API_URL}/settings/company-backup?company_id=${companyId}`
 }
 
 // ============================================================
@@ -404,3 +460,5 @@ export const usuariosApi = {
   getRoles: () =>
     apiFetch(`${API_URL}/roles`, { headers: getHeaders() })
 }
+
+

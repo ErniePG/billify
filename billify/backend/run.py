@@ -1,5 +1,5 @@
 from app import create_app
-from decouple import config
+from app.core.config import config
 import os
 
 # Determine environment

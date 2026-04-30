@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Banknote, Calendar, FileText, Save, User, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
@@ -23,21 +23,36 @@ export default function PaymentModal({
   onClose,
   onSuccess,
 }) {
-  const availableReceivables = receivables.filter(
-    (invoice) => Number(invoice.pending_balance || 0) > 0
+  const availableReceivables = useMemo(
+    () =>
+      receivables.filter(
+        (invoice) => Number(invoice.pending_balance || 0) > 0
+      ),
+    [receivables]
   )
 
   const [loading, setLoading] = useState(false)
   const [formData, setFormData] = useState(buildFormState(defaultInvoice || availableReceivables[0]))
 
+  const defaultInvoiceId = defaultInvoice ? String(defaultInvoice.id) : ''
+  const firstReceivableId = availableReceivables[0] ? String(availableReceivables[0].id) : ''
+
   useEffect(() => {
     const initialInvoice = defaultInvoice || availableReceivables[0] || null
     setFormData(buildFormState(initialInvoice))
-  }, [defaultInvoice, receivables])
+  }, [defaultInvoiceId, firstReceivableId])
 
   const selectedReceivable = availableReceivables.find(
     (invoice) => String(invoice.id) === formData.invoice_id
   )
+  const selectedCurrency =
+    selectedReceivable?.currency ||
+    selectedReceivable?.invoice_currency ||
+    currency
+  const summaryCurrency =
+    selectedReceivable?.base_currency ||
+    selectedReceivable?.invoice_base_currency ||
+    selectedCurrency
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -98,6 +113,12 @@ export default function PaymentModal({
       if (!result.success) throw new Error(result.error || 'Error al registrar pago')
 
       toast.success('Pago registrado correctamente')
+      const emailDelivery = result.data?.email_delivery
+      if (emailDelivery?.attempted && emailDelivery?.sent) {
+        toast.success('Recibo enviado al correo del cliente')
+      } else if (emailDelivery?.attempted && emailDelivery?.error) {
+        toast.error(`Pago registrado, pero el recibo no se pudo enviar: ${emailDelivery.error}`)
+      }
       onSuccess()
     } catch (error) {
       console.error('Error creating payment:', error)
@@ -150,7 +171,10 @@ export default function PaymentModal({
                 >
                   {availableReceivables.map((invoice) => (
                     <option key={invoice.id} value={invoice.id}>
-                      {invoice.invoice_number} - {invoice.customers?.name} - {formatCurrency(invoice.pending_balance, currency)}
+                      {invoice.invoice_number} - {invoice.customers?.name} - {formatCurrency(
+                        invoice.pending_balance,
+                        invoice.currency || invoice.invoice_currency || currency
+                      )}
                     </option>
                   ))}
                 </select>
@@ -177,20 +201,25 @@ export default function PaymentModal({
                     <div className="rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Total</p>
                       <p className="mt-1 text-lg font-bold text-dark-DEFAULT">
-                        {formatCurrency(selectedReceivable.total, currency)}
+                        {formatCurrency(selectedReceivable.total, selectedCurrency)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pagado</p>
                       <p className="mt-1 text-lg font-bold text-green-600">
-                        {formatCurrency(selectedReceivable.total_paid, currency)}
+                        {formatCurrency(selectedReceivable.total_paid, selectedCurrency)}
                       </p>
                     </div>
                     <div className="col-span-2 rounded-xl bg-white p-3 shadow-sm">
                       <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Balance pendiente</p>
                       <p className="mt-1 text-2xl font-bold text-yellow-600">
-                        {formatCurrency(selectedReceivable.pending_balance, currency)}
+                        {formatCurrency(selectedReceivable.pending_balance, selectedCurrency)}
                       </p>
+                      {selectedReceivable.pending_balance_base != null && selectedCurrency !== summaryCurrency ? (
+                        <p className="mt-1 text-xs font-medium text-dark-light">
+                          Equivale a {formatCurrency(selectedReceivable.pending_balance_base, summaryCurrency)}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -212,6 +241,11 @@ export default function PaymentModal({
                     className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
                     required
                   />
+                  {selectedReceivable ? (
+                    <p className="mt-2 text-xs text-dark-light">
+                      Este pago se registrara en {selectedCurrency}.
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>

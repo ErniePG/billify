@@ -9,6 +9,7 @@ import {
   DollarSign,
   FileText,
   Loader2,
+  Mail,
   Plus,
   Search,
   TrendingUp,
@@ -19,6 +20,7 @@ import toast from 'react-hot-toast'
 import PaymentModal from '../../components/pagos/PaymentModal'
 import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
+import { pagosApi } from '../../hooks/useApi'
 import {
   invalidatePaymentWorkspace,
   usePaymentsListQuery,
@@ -38,7 +40,7 @@ const emptyStats = {
   methods_breakdown: [],
 }
 
-const methodOptions = ['all', 'efectivo', 'tarjeta', 'transferencia', 'cheque']
+const methodOptions = ['all', 'efectivo', 'tarjeta', 'transferencia', 'cheque', 'stripe']
 
 const getMethodIcon = (method) => {
   switch (method) {
@@ -50,6 +52,8 @@ const getMethodIcon = (method) => {
       return TrendingUp
     case 'cheque':
       return Wallet
+    case 'stripe':
+      return CreditCard
     default:
       return DollarSign
   }
@@ -80,6 +84,7 @@ export default function PagosPage() {
   const [dateTo, setDateTo] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [selectedInvoice, setSelectedInvoice] = useState(null)
+  const [sendingReminderId, setSendingReminderId] = useState(null)
   const { companySettings } = useCompanySettings(selectedCompanyId)
   const currency = companySettings.currency
   const deferredSearchTerm = useDeferredValue(searchTerm)
@@ -106,6 +111,7 @@ export default function PagosPage() {
   } = usePaymentsListQuery(selectedCompanyId, paymentFilters)
   const stats = { ...emptyStats, ...(paymentsOverview?.stats || {}) }
   const receivables = paymentsOverview?.receivables || []
+  const summaryCurrency = stats.summary_currency || currency
 
   useEffect(() => {
     if (!overviewError) return
@@ -142,16 +148,37 @@ export default function PagosPage() {
     await invalidatePaymentWorkspace(queryClient, selectedCompanyId)
   }
 
+  const handleSendReminder = async (invoice) => {
+    if (!invoice?.id) return
+    if (!invoice.customers?.email) {
+      toast.error('El cliente no tiene correo registrado')
+      return
+    }
+
+    setSendingReminderId(invoice.id)
+    try {
+      const result = await pagosApi.sendReceivableReminder(invoice.id)
+      if (!result.success) throw new Error(result.error || 'Error al enviar recordatorio')
+
+      toast.success(`Recordatorio enviado a ${result.data.sent_to}`)
+      await invalidatePaymentWorkspace(queryClient, selectedCompanyId)
+    } catch (error) {
+      toast.error(error.message || 'Error al enviar recordatorio')
+    } finally {
+      setSendingReminderId(null)
+    }
+  }
+
   const statCards = [
     {
       label: 'Total Cobrado',
-      value: formatCurrency(stats.total_collected, currency),
+      value: formatCurrency(stats.total_collected, summaryCurrency),
       color: 'bg-primary-500',
       icon: DollarSign,
     },
     {
       label: 'Pagos de Hoy',
-      value: formatCurrency(stats.payments_today_total, currency),
+      value: formatCurrency(stats.payments_today_total, summaryCurrency),
       color: 'bg-accent-light',
       icon: TrendingUp,
     },
@@ -163,7 +190,7 @@ export default function PagosPage() {
     },
     {
       label: 'Balance Pendiente',
-      value: formatCurrency(stats.outstanding_balance, currency),
+      value: formatCurrency(stats.outstanding_balance, summaryCurrency),
       color: 'bg-green-500',
       icon: Wallet,
     },
@@ -270,25 +297,46 @@ export default function PagosPage() {
                       <div className="flex flex-wrap gap-4 text-sm text-dark-light">
                         <span>Emision: {formatDate(invoice.issue_date)}</span>
                         <span>Vence: {formatDate(invoice.due_date || invoice.issue_date)}</span>
+                        {invoice.customers?.email ? <span>Email: {invoice.customers.email}</span> : null}
                       </div>
+                      {invoice.customers?.notes ? (
+                        <div className="rounded-xl border border-secondary-300 bg-white/80 px-3 py-2 text-xs text-dark-light">
+                          Nota del cliente: {String(invoice.customers.notes).slice(0, 160)}
+                        </div>
+                      ) : null}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 md:min-w-[270px]">
+                    <div className="grid grid-cols-2 gap-3 md:min-w-[320px]">
                       <div className="rounded-xl bg-white p-3 shadow-sm">
                         <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pagado</p>
-                        <p className="mt-1 font-bold text-green-600">{formatCurrency(invoice.total_paid, currency)}</p>
+                        <p className="mt-1 font-bold text-green-600">
+                          {formatCurrency(invoice.total_paid, invoice.currency || currency)}
+                        </p>
                       </div>
                       <div className="rounded-xl bg-white p-3 shadow-sm">
                         <p className="text-xs font-semibold uppercase tracking-wide text-dark-light">Pendiente</p>
                         <p className="mt-1 font-bold text-yellow-600">
-                          {formatCurrency(invoice.pending_balance, currency)}
+                          {formatCurrency(invoice.pending_balance, invoice.currency || currency)}
                         </p>
+                        {invoice.pending_balance_base != null && (invoice.currency || currency) !== (invoice.base_currency || summaryCurrency) ? (
+                          <p className="mt-1 text-xs text-dark-light">
+                            Base: {formatCurrency(invoice.pending_balance_base, invoice.base_currency || summaryCurrency)}
+                          </p>
+                        ) : null}
                       </div>
                       <button
                         onClick={() => handleCreate(invoice)}
-                        className="col-span-2 rounded-xl bg-primary-500 px-4 py-2 font-semibold text-dark-DEFAULT transition hover:bg-primary-600"
+                        className="rounded-xl bg-primary-500 px-4 py-2 font-semibold text-dark-DEFAULT transition hover:bg-primary-600"
                       >
                         Registrar pago
+                      </button>
+                      <button
+                        onClick={() => handleSendReminder(invoice)}
+                        disabled={sendingReminderId === invoice.id || !invoice.customers?.email}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-primary-500/25 bg-white px-4 py-2 font-semibold text-dark-DEFAULT transition hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Mail className={`h-4 w-4 ${sendingReminderId === invoice.id ? 'animate-pulse' : ''}`} />
+                        <span>{sendingReminderId === invoice.id ? 'Enviando...' : 'Recordatorio'}</span>
                       </button>
                     </div>
                   </div>
@@ -316,7 +364,7 @@ export default function PagosPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="font-bold text-dark-DEFAULT">{formatCurrency(item.total, currency)}</p>
+                      <p className="font-bold text-dark-DEFAULT">{formatCurrency(item.total, summaryCurrency)}</p>
                       <p className="text-xs text-dark-light">{Number(item.percentage || 0).toFixed(2)}%</p>
                     </div>
                   </div>
@@ -461,7 +509,7 @@ export default function PagosPage() {
                         {formatDate(payment.payment_date)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm font-bold text-dark-DEFAULT">
-                        {formatCurrency(payment.amount, currency)}
+                        {formatCurrency(payment.amount, payment.currency || payment.invoice_currency || currency)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
                         <div className="flex items-center space-x-2">
@@ -477,7 +525,10 @@ export default function PagosPage() {
                         {payment.payment_reference || 'Sin referencia'}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm font-semibold text-yellow-700">
-                        {formatCurrency(payment.invoice_pending_balance, currency)}
+                        {formatCurrency(
+                          payment.invoice_pending_balance,
+                          payment.invoice_currency || payment.currency || currency
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4">
                         <span
@@ -520,3 +571,4 @@ export default function PagosPage() {
     </div>
   )
 }
+

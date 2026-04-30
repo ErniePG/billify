@@ -4,9 +4,10 @@ Official settings routes module.
 
 from __future__ import annotations
 
+from io import BytesIO
 from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, send_file
 
 from app.middleware.permissions_middleware import token_required
 from app.services.SettingsService import SettingsService
@@ -27,6 +28,9 @@ class SettingsController:
 
     def update_preferences(self, user: dict[str, Any], payload: dict[str, Any] | None) -> dict[str, Any]:
         return self.service.update_preferences(user, payload)
+
+    def export_company_backup(self, user: dict[str, Any], company_id: int) -> tuple[bytes, str]:
+        return self.service.export_company_backup(user, company_id)
 
 
 @settings_bp.route('/settings/preferences', methods=['GET'])
@@ -74,6 +78,37 @@ def update_preferences():
         return jsonify({'success': False, 'error': str(error)}), 400
     except Exception as error:
         print(f'Error update_preferences: {error}')
+        import traceback
+
+        traceback.print_exc()
+        return jsonify({'success': False, 'error': str(error)}), 500
+
+
+@settings_bp.route('/settings/company-backup', methods=['GET'])
+@token_required
+def download_company_backup():
+    """
+    GET /api/settings/company-backup?company_id=X
+    """
+    try:
+        company_id = request.args.get('company_id', type=int)
+        if not company_id:
+            return jsonify({'success': False, 'error': 'company_id is required'}), 400
+
+        controller = SettingsController()
+        file_bytes, file_name = controller.export_company_backup(request.user, company_id)
+        return send_file(
+            BytesIO(file_bytes),
+            mimetype='application/json',
+            as_attachment=True,
+            download_name=file_name,
+        )
+    except PermissionError as error:
+        return jsonify({'success': False, 'error': str(error)}), 403
+    except ValueError as error:
+        return jsonify({'success': False, 'error': str(error)}), 400
+    except Exception as error:
+        print(f'Error download_company_backup: {error}')
         import traceback
 
         traceback.print_exc()

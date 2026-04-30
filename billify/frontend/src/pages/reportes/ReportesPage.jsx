@@ -32,6 +32,7 @@ import {
   formatReportFormatLabel,
   formatReportSummaryLabel,
   getReportDownloadUrl,
+  isLocalReportId,
 } from '../../services/reportService'
 
 const emptyStats = {
@@ -65,7 +66,6 @@ export default function ReportesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [defaultType, setDefaultType] = useState('ventas')
   const { companySettings } = useCompanySettings(selectedCompanyId)
-  const currency = companySettings.currency
   const {
     data: catalog = [],
     error: catalogError,
@@ -83,6 +83,7 @@ export default function ReportesPage() {
     () => ({ ...emptyStats, ...(reportsOverview?.stats || {}) }),
     [reportsOverview?.stats]
   )
+  const currency = stats.summary_currency || companySettings.currency
   const history = reportsOverview?.history || []
 
   useEffect(() => {
@@ -150,6 +151,7 @@ export default function ReportesPage() {
   const previewRows = previewData?.preview || previewData?.payload?.rows || []
   const previewColumns = previewData?.columns || previewData?.payload?.columns || []
   const previewSummary = previewData?.summary || previewData?.report?.summary || {}
+  const previewSummaryCurrency = previewSummary.summary_currency || currency
 
   const formatSummaryValue = (key, value) => {
     if (typeof value === 'number') {
@@ -157,7 +159,7 @@ export default function ReportesPage() {
       const moneyLike = ['balance', 'tax', 'billed', 'collected', 'revenue', 'gross', 'base', 'average']
 
       if (countLike.some((token) => key.includes(token))) return value.toLocaleString('es-DO')
-      if (key.includes('total') || moneyLike.some((token) => key.includes(token))) return formatCurrency(value, currency)
+      if (key.includes('total') || moneyLike.some((token) => key.includes(token))) return formatCurrency(value, previewSummaryCurrency)
       return value.toLocaleString('es-DO')
     }
 
@@ -191,6 +193,11 @@ export default function ReportesPage() {
   }
 
   const handleDownload = async (reportId, format) => {
+    if (isLocalReportId(reportId)) {
+      toast('Este reporte vive solo en la sesión actual. Vuélvelo a generar si necesitas descargarlo de nuevo.')
+      return
+    }
+
     try {
       const token = localStorage.getItem('token')
       const response = await fetch(getReportDownloadUrl(reportId, format), {
@@ -337,28 +344,38 @@ export default function ReportesPage() {
               description="Escoge el snapshot exacto que necesitas descargar o revisar."
               action={isLoading || isFetching ? <Loader2 className="h-5 w-5 animate-spin text-primary-500" /> : null}
             >
-              <div className="grid gap-4 md:grid-cols-2">
-                {catalog.map((item) => (
-                  <button
-                    key={item.report_type}
-                    onClick={() => handleOpenModal(item.report_type)}
-                    className="rounded-[24px] border border-primary-500/15 bg-primary-50/70 p-5 text-left transition hover:border-primary-500 hover:bg-primary-50"
-                  >
-                    <div className="inline-flex rounded-2xl bg-primary-500 p-3 text-dark-DEFAULT shadow-[0_18px_34px_-18px_rgba(255,209,0,0.65)]">
-                      <FileText className="h-5 w-5" />
-                    </div>
-                    <p className="mt-4 billify-display text-xl font-bold text-dark-DEFAULT">{item.label}</p>
-                    <p className="mt-2 text-sm leading-6 text-dark-light">{item.description}</p>
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {item.formats.map((format) => (
-                        <span key={format} className="rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-bold text-primary-700">
-                          {formatReportFormatLabel(format)}
-                        </span>
-                      ))}
-                    </div>
-                  </button>
-                ))}
-              </div>
+              {catalog.length === 0 ? (
+                <EmptyState
+                  icon={FileText}
+                  title="El catálogo no se pudo cargar todavía"
+                  description="Recarga la página o vuelve a abrir el módulo. Billify mostrará los tipos de reporte en cuanto reciba el catálogo."
+                  actionLabel="Intentar de nuevo"
+                  onAction={() => window.location.reload()}
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {catalog.map((item) => (
+                    <button
+                      key={item.report_type}
+                      onClick={() => handleOpenModal(item.report_type)}
+                      className="rounded-[24px] border border-primary-500/15 bg-primary-50/70 p-5 text-left transition hover:border-primary-500 hover:bg-primary-50"
+                    >
+                      <div className="inline-flex rounded-2xl bg-primary-500 p-3 text-dark-DEFAULT shadow-[0_18px_34px_-18px_rgba(255,209,0,0.65)]">
+                        <FileText className="h-5 w-5" />
+                      </div>
+                      <p className="mt-4 billify-display text-xl font-bold text-dark-DEFAULT">{item.label}</p>
+                      <p className="mt-2 text-sm leading-6 text-dark-light">{item.description}</p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {item.formats.map((format) => (
+                          <span key={format} className="rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-bold text-primary-700">
+                            {formatReportFormatLabel(format)}
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </SurfaceCard>
 
             <SurfaceCard
@@ -461,6 +478,11 @@ export default function ReportesPage() {
                       <p className="mt-1 text-sm text-dark-light">
                         Periodo: {report.period_start ? formatDate(report.period_start) : 'Sin inicio'} - {report.period_end ? formatDate(report.period_end) : 'Sin cierre'}
                       </p>
+                      {report.is_local_only ? (
+                        <p className="mt-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-amber-700">
+                          Solo sesión actual
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap gap-3">
@@ -470,7 +492,7 @@ export default function ReportesPage() {
                       >
                         Ver preview
                       </button>
-                      {report.id ? (
+                      {report.id && !isLocalReportId(report.id) ? (
                         <button
                           onClick={() => handleDownload(report.id, report.format)}
                           className="inline-flex items-center gap-2 rounded-2xl bg-primary-500 px-4 py-2 font-bold text-dark-DEFAULT transition hover:bg-primary-600"

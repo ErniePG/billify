@@ -13,6 +13,7 @@ ROUTE_MODULES = (
     ('payment_routes', 'payments_bp'),
     ('reports_routes', 'reports_bp'),
     ('settings_routes', 'settings_bp'),
+    ('dashboard_routes', 'dashboard_bp'),
 )
 
 

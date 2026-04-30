@@ -23,6 +23,7 @@ const loadEmpresasPage = () => import('../pages/empresas/EmpresasPage')
 const loadPagosPage = () => import('../pages/pagos/PagosPage')
 const loadReportesPage = () => import('../pages/reportes/ReportesPage')
 const loadConfiguracionPage = () => import('../pages/configuracion/ConfiguracionPage')
+const loadInvoiceVerificationPage = () => import('../pages/facturas/InvoiceVerificationPage')
 
 export const DashboardLayoutScreen = createLazyScreen(loadDashboardLayout)
 export const LandingPageScreen = createLazyScreen(loadLandingPage)
@@ -41,6 +42,7 @@ export const EmpresasPageScreen = createLazyScreen(loadEmpresasPage)
 export const PagosPageScreen = createLazyScreen(loadPagosPage)
 export const ReportesPageScreen = createLazyScreen(loadReportesPage)
 export const ConfiguracionPageScreen = createLazyScreen(loadConfiguracionPage)
+export const InvoiceVerificationPageScreen = createLazyScreen(loadInvoiceVerificationPage)
 
 export const routePreloaders = {
   '/': loadLandingPage,
