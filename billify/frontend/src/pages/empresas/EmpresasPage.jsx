@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Plus, 
   Search, 
@@ -19,13 +20,14 @@ import toast from 'react-hot-toast'
 import EmpresaModal from '../../components/empresas/EmpresaModal'
 import MiembrosModal from '../../components/empresas/MiembrosModal'
 import SucursalesModal from '../../components/empresas/SucursalesModal'
+import { API_URL } from '../../config/api'
 import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { getCompanyAccess, resolveCompanyRole } from '../../utils/companyPermissions'
 import { formatCompanyRole } from '../../utils/formatters'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
-
 export default function EmpresasPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const {
     activeCompanyId,
     isSuperAdmin,
@@ -65,6 +67,14 @@ export default function EmpresasPage() {
   }
 
   useEffect(() => { fetchEmpresas() }, [])
+
+  useEffect(() => {
+    if (!location.state?.openCreateCompany) return
+
+    setSelectedEmpresa(null)
+    setIsModalOpen(true)
+    navigate(location.pathname, { replace: true, state: {} })
+  }, [location.pathname, location.state, navigate])
 
   const handleDelete = async (empresaId) => {
     if (!confirm('¿Estás seguro de desactivar esta empresa?')) return

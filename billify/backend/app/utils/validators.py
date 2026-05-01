@@ -5,10 +5,12 @@ Reutilizables en routes y services.
 """
 
 import re
+from decimal import Decimal, InvalidOperation
 
 
 EMAIL_PATTERN = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
 EMAIL_VALIDATION_MESSAGE = 'Invalid email format. Use a standard address without spaces, accents, or the letter n with tilde.'
+MAX_MONEY_VALUE = Decimal('9999999999.99')
 
 
 def validate_cedula_rd(cedula: str) -> bool:
@@ -100,16 +102,24 @@ def validate_id_number(id_number: str, id_type: str) -> tuple:
     return True, None
 
 
+def validate_money(value, minimum: Decimal = Decimal('0.00'), maximum: Decimal = MAX_MONEY_VALUE) -> bool:
+    """
+    Valida montos monetarios compatibles con NUMERIC(12,2).
+    """
+    try:
+        normalized = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+    return minimum <= normalized <= maximum
+
+
 def validate_price(price) -> bool:
     """
     Valida que un precio sea válido.
     price es el campo en products (antes precio).
     """
-    try:
-        val = float(price)
-        return val >= 0
-    except (TypeError, ValueError):
-        return False
+    return validate_money(price)
 
 
 def validate_quantity(quantity) -> bool:

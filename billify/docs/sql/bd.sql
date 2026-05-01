@@ -493,6 +493,30 @@ ALTER TABLE credit_notes
 ALTER TABLE credit_notes
     ADD CONSTRAINT credit_notes_unique_number UNIQUE(note_number, company_id);
 
+ALTER TABLE credit_notes
+    ALTER COLUMN reason TYPE TEXT;
+ALTER TABLE credit_notes
+    DROP CONSTRAINT IF EXISTS check_motivo_valido;
+ALTER TABLE credit_notes
+    ADD CONSTRAINT check_motivo_valido
+    CHECK (
+        reason IN (
+            'Devolución parcial',
+            'Devolucion parcial',
+            'Descuento aplicado',
+            'Corrección de facturación',
+            'Correccion de facturacion',
+            'Bonificación comercial',
+            'Bonificacion comercial',
+            'Cargo extra',
+            'Interés por mora',
+            'Interes por mora',
+            'Diferencia de precio',
+            'Ajuste de factura',
+            'Bono comercial'
+        )
+    );
+
 -- permissions unique module+action
 ALTER TABLE permissions
     DROP CONSTRAINT IF EXISTS permisos_modulo_accion_key;

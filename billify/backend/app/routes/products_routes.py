@@ -10,6 +10,7 @@ from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
 from app.utils.company_permissions import CompanyPermissionService
 from app.utils.safe_logging import log_exception
+from app.utils.validators import MAX_MONEY_VALUE, validate_money, validate_price, validate_tax_rate
 
 products_bp = Blueprint('products', __name__)
 
@@ -282,6 +283,15 @@ class ProductController:
         self._ensure_write_access(user, company_id)
         self._ensure_branch_belongs_to_company(company_id, branch_id)
 
+        if not validate_price(data['price']):
+            raise ValueError(f'Price must be between 0 and {MAX_MONEY_VALUE}')
+
+        if not validate_money(data.get('cost', 0)):
+            raise ValueError(f'Cost must be between 0 and {MAX_MONEY_VALUE}')
+
+        if not validate_tax_rate(data.get('tax_rate', 18.00)):
+            raise ValueError('Tax rate must be between 0 and 100')
+
         # Verificar código único en la empresa
         if self.model.code_exists(company_id, branch_id, data['code']):
             raise ValueError('A product with this code already exists')
@@ -325,6 +335,15 @@ class ProductController:
             exclude_product_id=product_id,
         ):
             raise ValueError('A product with this code already exists in the selected branch')
+
+        if 'price' in data and not validate_price(data.get('price')):
+            raise ValueError(f'Price must be between 0 and {MAX_MONEY_VALUE}')
+
+        if 'cost' in data and not validate_money(data.get('cost', 0)):
+            raise ValueError(f'Cost must be between 0 and {MAX_MONEY_VALUE}')
+
+        if 'tax_rate' in data and not validate_tax_rate(data.get('tax_rate')):
+            raise ValueError('Tax rate must be between 0 and 100')
 
         return self.model.update(product_id, data)
 

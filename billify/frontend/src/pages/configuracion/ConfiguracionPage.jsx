@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   Building2,
@@ -66,17 +66,157 @@ const passwordSchema = z
   })
 
 const tabs = [
-  { id: 'perfil', label: 'Perfil', icon: User },
-  { id: 'seguridad', label: 'Seguridad', icon: Shield },
-  { id: 'notificaciones', label: 'Notificaciones', icon: Bell },
-  { id: 'facturacion', label: 'Facturacion', icon: FileText },
-  { id: 'permisos', label: 'Permisos', icon: Lock },
-  { id: 'apariencia', label: 'Apariencia', icon: Palette },
-  { id: 'email', label: 'Email', icon: Mail },
-  { id: 'respaldo', label: 'Respaldo', icon: Download },
+  { id: 'perfil', icon: User },
+  { id: 'seguridad', icon: Shield },
+  { id: 'notificaciones', icon: Bell },
+  { id: 'facturacion', icon: FileText },
+  { id: 'permisos', icon: Lock },
+  { id: 'apariencia', icon: Palette },
+  { id: 'email', icon: Mail },
+  { id: 'respaldo', icon: Download },
 ]
 
 const checkboxCardClass = 'rounded-xl border-2 border-primary-500/20 bg-primary-50 p-4'
+const SETTINGS_TAB_LABELS = {
+  perfil: { es: 'Perfil', en: 'Profile' },
+  seguridad: { es: 'Seguridad', en: 'Security' },
+  notificaciones: { es: 'Notificaciones', en: 'Notifications' },
+  facturacion: { es: 'Facturacion', en: 'Billing' },
+  permisos: { es: 'Permisos', en: 'Permissions' },
+  apariencia: { es: 'Apariencia', en: 'Appearance' },
+  email: { es: 'Email', en: 'Email' },
+  respaldo: { es: 'Respaldo', en: 'Backup' },
+}
+
+const MODULE_DESCRIPTIONS = {
+  dashboard: {
+    es: 'Resumen general con indicadores y actividad reciente.',
+    en: 'General overview with metrics and recent activity.',
+  },
+  facturas: {
+    es: 'Crear, ver y dar seguimiento a facturas.',
+    en: 'Create, review, and follow up on invoices.',
+  },
+  pagos: {
+    es: 'Registrar cobros y revisar balances pendientes.',
+    en: 'Record payments and review outstanding balances.',
+  },
+  clientes: {
+    es: 'Gestionar la cartera de clientes y sus datos.',
+    en: 'Manage the customer base and their details.',
+  },
+  productos: {
+    es: 'Administrar productos, servicios y catalogo.',
+    en: 'Manage products, services, and catalog items.',
+  },
+  reportes: {
+    es: 'Consultar cortes, analiticas y descargas.',
+    en: 'Access reports, analytics, and downloads.',
+  },
+  empresas: {
+    es: 'Editar empresa, sucursales y estructura.',
+    en: 'Edit company, branches, and structure.',
+  },
+  configuracion: {
+    es: 'Entrar a preferencias y ajustes operativos.',
+    en: 'Open preferences and operating settings.',
+  },
+  usuarios: {
+    es: 'Gestionar usuarios del sistema.',
+    en: 'Manage system users.',
+  },
+}
+
+const PERMISSION_DESCRIPTIONS = {
+  manage_company: {
+    es: 'Editar datos base de la empresa.',
+    en: 'Edit the company basic information.',
+  },
+  manage_members: {
+    es: 'Invitar, cambiar roles o quitar miembros.',
+    en: 'Invite, change roles, or remove members.',
+  },
+  manage_branches: {
+    es: 'Crear y administrar sucursales.',
+    en: 'Create and manage branches.',
+  },
+  manage_settings: {
+    es: 'Cambiar facturacion, correo, permisos y apariencia.',
+    en: 'Change billing, email, permissions, and appearance.',
+  },
+  view_reports: {
+    es: 'Entrar al area de reportes.',
+    en: 'Open the reports area.',
+  },
+  manage_reports: {
+    es: 'Generar y descargar reportes.',
+    en: 'Generate and download reports.',
+  },
+  view_payments: {
+    es: 'Consultar pagos y cuentas por cobrar.',
+    en: 'Review payments and receivables.',
+  },
+  manage_payments: {
+    es: 'Registrar cobros o aplicar pagos.',
+    en: 'Register collections or apply payments.',
+  },
+  view_invoices: {
+    es: 'Ver listado y detalle de facturas.',
+    en: 'View invoice list and details.',
+  },
+  create_invoice: {
+    es: 'Crear facturas nuevas.',
+    en: 'Create new invoices.',
+  },
+  manage_credit_notes: {
+    es: 'Emitir notas de credito o debito.',
+    en: 'Issue credit or debit notes.',
+  },
+  void_invoice: {
+    es: 'Anular facturas existentes.',
+    en: 'Void existing invoices.',
+  },
+  view_customers: {
+    es: 'Consultar clientes.',
+    en: 'View customers.',
+  },
+  manage_customers: {
+    es: 'Crear y editar clientes.',
+    en: 'Create and edit customers.',
+  },
+  view_products: {
+    es: 'Consultar el catalogo.',
+    en: 'View the catalog.',
+  },
+  manage_products: {
+    es: 'Crear, editar o eliminar productos.',
+    en: 'Create, edit, or delete products.',
+  },
+}
+
+const PERMISSION_GROUPS = [
+  ['Operacion comercial', 'Sales operations', ['view_invoices', 'create_invoice', 'void_invoice', 'manage_credit_notes']],
+  ['Cobros y cartera', 'Collections and receivables', ['view_payments', 'manage_payments']],
+  ['Clientes y catalogo', 'Customers and catalog', ['view_customers', 'manage_customers', 'view_products', 'manage_products']],
+  ['Empresa y control', 'Company and control', ['manage_company', 'manage_members', 'manage_branches', 'manage_settings', 'view_reports', 'manage_reports']],
+]
+
+const EMAIL_TEMPLATE_TOKENS = [
+  { token: '{{customer_name}}', es: 'Nombre del cliente', en: 'Customer name', sample: 'Maria Perez' },
+  { token: '{{company_name}}', es: 'Nombre de tu empresa', en: 'Your company name', sample: 'Dealer Prime' },
+  { token: '{{invoice_number}}', es: 'Numero de factura', en: 'Invoice number', sample: 'B01-00000018' },
+  { token: '{{due_date}}', es: 'Fecha de vencimiento', en: 'Due date', sample: '30/04/2026' },
+  { token: '{{total}}', es: 'Total de la factura', en: 'Invoice total', sample: 'RD$ 18,500.00' },
+  { token: '{{amount_paid}}', es: 'Monto pagado', en: 'Amount paid', sample: 'RD$ 7,500.00' },
+  { token: '{{pending_balance}}', es: 'Balance pendiente', en: 'Pending balance', sample: 'RD$ 11,000.00' },
+  { token: '{{verification_url}}', es: 'Enlace publico de la factura', en: 'Public invoice link', sample: 'https://billify.app/verificar/factura/18/ABCD1234' },
+  { token: '{{verification_code}}', es: 'Codigo de verificacion', en: 'Verification code', sample: 'ABCD1234' },
+]
+
+const renderTemplatePreview = (template, tokens) => String(template || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (match) => {
+  const found = tokens.find((item) => item.token.toLowerCase() === match.toLowerCase())
+  return found?.sample || match
+})
 
 export default function ConfiguracionPage() {
   const { user, updateAvatar, updatePassword, updateProfile } = useAuthStore()
@@ -96,8 +236,14 @@ export default function ConfiguracionPage() {
   const [settingsMeta, setSettingsMeta] = useState({ user_persisted: true, company_persisted: true })
   const [avatarPreview, setAvatarPreview] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
+  const [selectedPermissionRole, setSelectedPermissionRole] = useState(ALL_COMPANY_ROLES[0])
   const [loadingKey, setLoadingKey] = useState('')
+  const invoiceSubjectRef = useRef(null)
+  const invoiceMessageRef = useRef(null)
+  const paymentSubjectRef = useRef(null)
+  const paymentMessageRef = useRef(null)
   const canManageCompanySettings = can('manage_settings') || isSuperAdmin
+  const isEnglish = userPreferences.language === 'en-US'
 
   const roleLabel = useMemo(() => {
     const labels = {
@@ -115,6 +261,34 @@ export default function ConfiguracionPage() {
       label: formatWorkspaceRoleLabel(role),
     })),
     []
+  )
+  const selectedRoleLabel = roleOptions.find((role) => role.value === selectedPermissionRole)?.label || selectedPermissionRole
+  const permissionRoleSummaries = useMemo(
+    () =>
+      roleOptions.map((role) => {
+        const enabledModules = Object.keys(DEFAULT_MODULE_RULES).filter((moduleKey) => (
+          companySettings.permission_overrides?.modules?.[moduleKey] || []
+        ).includes(role.value)).length
+        const enabledPermissions = Object.keys(DEFAULT_PERMISSION_RULES).filter((permissionKey) => (
+          companySettings.permission_overrides?.permissions?.[permissionKey] || []
+        ).includes(role.value)).length
+
+        return {
+          ...role,
+          enabledModules,
+          enabledPermissions,
+        }
+      }),
+    [companySettings.permission_overrides, roleOptions]
+  )
+  const emailPreviewTokens = useMemo(
+    () => EMAIL_TEMPLATE_TOKENS.map((item) => ({
+      ...item,
+      sample: item.token === '{{company_name}}'
+        ? (activeCompany?.trade_name || activeCompany?.legal_name || item.sample)
+        : item.sample,
+    })),
+    [activeCompany]
   )
 
   const visibleTabs = useMemo(
@@ -329,7 +503,12 @@ export default function ConfiguracionPage() {
   }
 
   const updateUserPreferenceField = (key, value) => {
-    setUserPreferences((current) => ({ ...current, [key]: value }))
+    setUserPreferences((current) => {
+      const nextPreferences = { ...current, [key]: value }
+      applyUserPreferences(nextPreferences)
+      window.dispatchEvent(new CustomEvent('billify:user-preferences', { detail: nextPreferences }))
+      return nextPreferences
+    })
   }
 
   const updateCompanySettingField = (key, value) => {
@@ -406,6 +585,35 @@ export default function ConfiguracionPage() {
     })
   }
 
+  const insertTokenInTemplateField = (fieldKey, token, fieldRef = null) => {
+    setCompanySettings((current) => {
+      const currentValue = String(current[fieldKey] || '')
+      const element = fieldRef?.current
+
+      if (!element || typeof element.selectionStart !== 'number' || typeof element.selectionEnd !== 'number') {
+        return {
+          ...current,
+          [fieldKey]: currentValue ? `${currentValue}${token}` : token,
+        }
+      }
+
+      const start = element.selectionStart
+      const end = element.selectionEnd
+      const nextValue = `${currentValue.slice(0, start)}${token}${currentValue.slice(end)}`
+
+      window.requestAnimationFrame(() => {
+        element.focus()
+        const cursor = start + token.length
+        element.setSelectionRange(cursor, cursor)
+      })
+
+      return {
+        ...current,
+        [fieldKey]: nextValue,
+      }
+    })
+  }
+
   const handleBackupDownload = async () => {
     if (!selectedCompanyId) {
       toast.error('Selecciona una empresa primero')
@@ -457,8 +665,12 @@ export default function ConfiguracionPage() {
       <div className="relative">
         <div className="absolute top-0 left-0 h-1 w-full bg-gradient-to-r from-primary-500 via-accent-light to-primary-500" />
         <div className="pt-4">
-          <h1 className="text-3xl font-bold text-dark-DEFAULT">Configuracion</h1>
-          <p className="mt-2 text-dark-light">Ajusta tu perfil, preferencias y la configuracion operativa de la empresa activa.</p>
+          <h1 className="text-3xl font-bold text-dark-DEFAULT">{isEnglish ? 'Settings' : 'Configuracion'}</h1>
+          <p className="mt-2 text-dark-light">
+            {isEnglish
+              ? 'Adjust your profile, preferences, and operating setup for the active company.'
+              : 'Ajusta tu perfil, preferencias y la configuracion operativa de la empresa activa.'}
+          </p>
         </div>
       </div>
 
@@ -473,7 +685,7 @@ export default function ConfiguracionPage() {
               }`}
             >
               <tab.icon className="h-5 w-5" />
-              <span>{tab.label}</span>
+              <span>{SETTINGS_TAB_LABELS[tab.id]?.[isEnglish ? 'en' : 'es'] || tab.id}</span>
             </button>
           ))}
         </div>
@@ -484,12 +696,14 @@ export default function ConfiguracionPage() {
           <div className="flex items-start gap-3">
             <Building2 className="mt-0.5 h-5 w-5 text-primary-500" />
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Empresa activa global</p>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Active company' : 'Empresa activa global'}</p>
               <p className="mt-2 font-bold text-dark-DEFAULT">
-                {activeCompany?.trade_name || activeCompany?.legal_name || 'Sin empresa'}
+                {activeCompany?.trade_name || activeCompany?.legal_name || (isEnglish ? 'No company selected' : 'Sin empresa')}
               </p>
               <p className="mt-1 text-sm text-dark-light">
-                Estas editando la configuracion de esta empresa. Si necesitas otra, cambiala desde el selector global del layout.
+                {isEnglish
+                  ? 'You are editing this company. If you need another one, switch it from the global selector in the layout.'
+                  : 'Estas editando la configuracion de esta empresa. Si necesitas otra, cambiala desde el selector global del layout.'}
               </p>
             </div>
           </div>
@@ -499,7 +713,9 @@ export default function ConfiguracionPage() {
       <div className="rounded-xl border-2 border-primary-500/20 bg-white p-6 shadow-md">
         {(settingsMeta.user_persisted === false || settingsMeta.company_persisted === false) && (
           <div className="mb-6 rounded-xl border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-800">
-            Algunas preferencias se estan guardando localmente. Si quieres persistencia completa en Supabase, ejecuta el SQL nuevo de settings y reportes.
+            {isEnglish
+              ? 'Some preferences are being kept only on this device for now. Full shared sync still needs one technical setup step.'
+              : 'Algunas preferencias se estan guardando solo en este dispositivo por ahora. La sincronizacion completa aun necesita un ajuste tecnico final.'}
           </div>
         )}
 
@@ -784,41 +1000,49 @@ export default function ConfiguracionPage() {
               <div className="flex items-start gap-3">
                 <CreditCard className="mt-0.5 h-5 w-5 text-primary-600" />
                 <div className="flex-1">
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Cobros online con Stripe</p>
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Online payments with Stripe' : 'Cobros online con Stripe'}</p>
                   <p className="mt-2 text-sm leading-6 text-dark-light">
-                    Stripe encaja en Billify como portal de cobro de facturas pendientes: el cliente abre el enlace publico o el QR, ve la factura validada y paga en un checkout seguro.
+                    {isEnglish
+                      ? 'Stripe works in Billify as a secure payment portal for unpaid invoices. Customers open the public link or QR, confirm the invoice, and pay in a hosted checkout.'
+                      : 'Stripe encaja en Billify como portal de cobro de facturas pendientes: el cliente abre el enlace publico o el QR, ve la factura validada y paga en un checkout seguro.'}
                   </p>
                   <p className="mt-2 text-sm leading-6 text-dark-light">
-                    La clave secreta y el webhook no se guardan aqui por seguridad. Se configuran en <strong>backend/.env</strong> con <strong>STRIPE_SECRET_KEY</strong> y, recomendado, <strong>STRIPE_WEBHOOK_SECRET</strong>.
+                    {isEnglish
+                      ? 'The secure Stripe connection is prepared only once by the technical team. Here you just decide if this company can use it and whether online collections are enabled.'
+                      : 'La conexion segura de Stripe se prepara una sola vez con apoyo tecnico. Aqui solo decides si esta empresa la puede usar y si el cobro online queda habilitado.'}
                   </p>
 
                   <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className={`${checkboxCardClass} flex cursor-pointer items-center justify-between gap-4`}>
-                      <span className="font-semibold text-dark-DEFAULT">Activar Stripe para esta empresa</span>
+                      <span className="font-semibold text-dark-DEFAULT">{isEnglish ? 'Enable Stripe for this company' : 'Activar Stripe para esta empresa'}</span>
                       <input type="checkbox" checked={Boolean(companySettings.stripe_enabled)} onChange={(event) => updateCompanySettingField('stripe_enabled', event.target.checked)} className="h-5 w-5 accent-primary-500" />
                     </label>
                     <label className={`${checkboxCardClass} flex cursor-pointer items-center justify-between gap-4`}>
-                      <span className="font-semibold text-dark-DEFAULT">Permitir cobro online de facturas</span>
+                      <span className="font-semibold text-dark-DEFAULT">{isEnglish ? 'Allow online invoice payments' : 'Permitir cobro online de facturas'}</span>
                       <input type="checkbox" checked={Boolean(companySettings.stripe_collect_invoice_payments)} onChange={(event) => updateCompanySettingField('stripe_collect_invoice_payments', event.target.checked)} className="h-5 w-5 accent-primary-500" />
                     </label>
                   </div>
 
                   <div className="mt-4 grid gap-4 md:grid-cols-[1fr_auto_auto] md:items-end">
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Statement descriptor</label>
+                      <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Bank statement label' : 'Nombre que vera el cliente en su estado de cuenta'}</label>
                       <input type="text" maxLength={22} value={companySettings.stripe_statement_descriptor || ''} onChange={(event) => updateCompanySettingField('stripe_statement_descriptor', event.target.value)} placeholder="BILLIFY STORE" className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
-                      <p className="mt-2 text-xs text-dark-light">Opcional. Aparece en el cargo de Stripe si cumple sus reglas.</p>
+                      <p className="mt-2 text-xs text-dark-light">{isEnglish ? 'Optional. This is what the customer may see on the card statement if it meets Stripe rules.' : 'Opcional. Este nombre puede aparecer en el cargo de la tarjeta si cumple las reglas de Stripe.'}</p>
                     </div>
                     <div className="rounded-xl border border-secondary-300 bg-white px-4 py-3 text-sm">
-                      <p className="font-bold text-dark-DEFAULT">Secret key</p>
+                      <p className="font-bold text-dark-DEFAULT">{isEnglish ? 'Main connection' : 'Conexion principal'}</p>
                       <p className={settingsMeta.stripe_secret_configured ? 'mt-1 text-emerald-700' : 'mt-1 text-amber-700'}>
-                        {settingsMeta.stripe_secret_configured ? 'Configurada' : 'Pendiente'}
+                        {settingsMeta.stripe_secret_configured
+                          ? (isEnglish ? 'Ready' : 'Lista')
+                          : (isEnglish ? 'Pending' : 'Pendiente')}
                       </p>
                     </div>
                     <div className="rounded-xl border border-secondary-300 bg-white px-4 py-3 text-sm">
-                      <p className="font-bold text-dark-DEFAULT">Webhook</p>
+                      <p className="font-bold text-dark-DEFAULT">{isEnglish ? 'Automatic confirmation' : 'Confirmacion automatica'}</p>
                       <p className={settingsMeta.stripe_webhook_configured ? 'mt-1 text-emerald-700' : 'mt-1 text-amber-700'}>
-                        {settingsMeta.stripe_webhook_configured ? 'Configurado' : 'Recomendado'}
+                        {settingsMeta.stripe_webhook_configured
+                          ? (isEnglish ? 'Ready' : 'Lista')
+                          : (isEnglish ? 'Recommended' : 'Recomendada')}
                       </p>
                     </div>
                   </div>
@@ -840,91 +1064,118 @@ export default function ConfiguracionPage() {
         {activeTab === 'permisos' && (
           <div className="space-y-6">
             <div className="rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Matriz operativa por empresa</p>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Company access map' : 'Mapa de acceso por empresa'}</p>
               <p className="mt-2 text-sm leading-6 text-dark-light">
-                Ajusta quien puede entrar a cada modulo y quien puede ejecutar acciones sensibles dentro de la empresa activa.
+                {isEnglish
+                  ? 'Choose one role at a time so access is easier to understand. You can decide which areas each role can open and which sensitive actions it can perform.'
+                  : 'Elige un rol a la vez para que la gestion sea mas clara. Puedes decidir que areas puede abrir cada rol y que acciones sensibles puede ejecutar.'}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-secondary-300 bg-white shadow-sm">
-              <div className="border-b border-secondary-200 px-5 py-4">
-                <h3 className="text-lg font-bold text-dark-DEFAULT">Acceso por modulo</h3>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {permissionRoleSummaries.map((role) => (
+                <button
+                  key={role.value}
+                  type="button"
+                  onClick={() => setSelectedPermissionRole(role.value)}
+                  className={`rounded-2xl border p-5 text-left transition ${
+                    selectedPermissionRole === role.value
+                      ? 'border-primary-500 bg-primary-50 shadow-[0_18px_34px_-22px_rgba(255,209,0,0.65)]'
+                      : 'border-secondary-300 bg-white hover:border-primary-500/35 hover:bg-primary-50/60'
+                  }`}
+                >
+                  <p className="text-xs font-black uppercase tracking-[0.18em] text-primary-700">{role.label}</p>
+                  <p className="mt-3 text-2xl font-bold text-dark-DEFAULT">{role.enabledModules}</p>
+                  <p className="mt-1 text-sm text-dark-light">
+                    {isEnglish ? 'enabled sections' : 'modulos habilitados'}
+                  </p>
+                  <p className="mt-3 text-sm font-semibold text-dark-DEFAULT">
+                    {role.enabledPermissions} {isEnglish ? 'sensitive actions available' : 'acciones sensibles disponibles'}
+                  </p>
+                </button>
+              ))}
+            </div>
+
+            <div className="rounded-2xl border border-secondary-300 bg-white p-5 shadow-sm">
+              <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-dark-DEFAULT">
+                    {isEnglish ? `Editing access for ${selectedRoleLabel}` : `Editando acceso para ${selectedRoleLabel}`}
+                  </h3>
+                  <p className="mt-1 text-sm text-dark-light">
+                    {isEnglish
+                      ? 'Turn on the sections this role can open in the active company.'
+                      : 'Activa las secciones que este rol puede abrir dentro de la empresa activa.'}
+                  </p>
+                </div>
+                <span className="inline-flex rounded-full border border-primary-500/25 bg-primary-50 px-3 py-1 text-xs font-black uppercase tracking-[0.16em] text-primary-700">
+                  {isEnglish ? 'Module access' : 'Acceso por modulo'}
+                </span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead>
-                    <tr className="border-b border-secondary-200 bg-secondary-50">
-                      <th className="px-4 py-3 text-left text-xs font-black uppercase tracking-[0.16em] text-dark-light">Modulo</th>
-                      {roleOptions.map((role) => (
-                        <th key={role.value} className="px-4 py-3 text-center text-xs font-black uppercase tracking-[0.16em] text-dark-light">
-                          {role.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.keys(DEFAULT_MODULE_RULES).map((moduleKey) => (
-                      <tr key={moduleKey} className="border-b border-secondary-100 last:border-b-0">
-                        <td className="px-4 py-4 font-semibold text-dark-DEFAULT">{MODULE_LABELS[moduleKey] || moduleKey}</td>
-                        {roleOptions.map((role) => {
-                          const checked = companySettings.permission_overrides?.modules?.[moduleKey]?.includes(role.value)
-                          return (
-                            <td key={role.value} className="px-4 py-4 text-center">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(checked)}
-                                onChange={() => togglePermissionRole('modules', moduleKey, role.value)}
-                                className="h-5 w-5 accent-primary-500"
-                              />
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="mt-5 grid gap-4 md:grid-cols-2">
+                {Object.keys(DEFAULT_MODULE_RULES).map((moduleKey) => {
+                  const checked = companySettings.permission_overrides?.modules?.[moduleKey]?.includes(selectedPermissionRole)
+                  return (
+                    <label key={moduleKey} className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-secondary-300 bg-secondary-50 px-4 py-4">
+                      <div>
+                        <p className="font-semibold text-dark-DEFAULT">{MODULE_LABELS[moduleKey] || moduleKey}</p>
+                        <p className="mt-1 text-sm leading-6 text-dark-light">
+                          {MODULE_DESCRIPTIONS[moduleKey]?.[isEnglish ? 'en' : 'es'] || ''}
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(checked)}
+                        onChange={() => togglePermissionRole('modules', moduleKey, selectedPermissionRole)}
+                        className="mt-1 h-5 w-5 accent-primary-500"
+                      />
+                    </label>
+                  )
+                })}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-secondary-300 bg-white shadow-sm">
-              <div className="border-b border-secondary-200 px-5 py-4">
-                <h3 className="text-lg font-bold text-dark-DEFAULT">Permisos de accion</h3>
+            <div className="rounded-2xl border border-secondary-300 bg-white p-5 shadow-sm">
+              <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <h3 className="text-lg font-bold text-dark-DEFAULT">{isEnglish ? 'Sensitive actions' : 'Acciones sensibles'}</h3>
+                  <p className="mt-1 text-sm text-dark-light">
+                    {isEnglish
+                      ? 'These controls decide what the selected role is allowed to do after entering a section.'
+                      : 'Estos controles definen que puede hacer el rol seleccionado despues de entrar a una seccion.'}
+                  </p>
+                </div>
+                <span className="inline-flex rounded-full border border-primary-500/25 bg-primary-50 px-3 py-1 text-xs font-black uppercase tracking-[0.16em] text-primary-700">
+                  {selectedRoleLabel}
+                </span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full">
-                  <thead>
-                    <tr className="border-b border-secondary-200 bg-secondary-50">
-                      <th className="px-4 py-3 text-left text-xs font-black uppercase tracking-[0.16em] text-dark-light">Permiso</th>
-                      {roleOptions.map((role) => (
-                        <th key={role.value} className="px-4 py-3 text-center text-xs font-black uppercase tracking-[0.16em] text-dark-light">
-                          {role.label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.keys(DEFAULT_PERMISSION_RULES).map((permissionKey) => (
-                      <tr key={permissionKey} className="border-b border-secondary-100 last:border-b-0">
-                        <td className="px-4 py-4 font-semibold text-dark-DEFAULT">
-                          {PERMISSION_LABELS[permissionKey] || permissionKey}
-                        </td>
-                        {roleOptions.map((role) => {
-                          const checked = companySettings.permission_overrides?.permissions?.[permissionKey]?.includes(role.value)
-                          return (
-                            <td key={role.value} className="px-4 py-4 text-center">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(checked)}
-                                onChange={() => togglePermissionRole('permissions', permissionKey, role.value)}
-                                className="h-5 w-5 accent-primary-500"
-                              />
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="mt-5 grid gap-4 xl:grid-cols-2">
+                {PERMISSION_GROUPS.map(([labelEs, labelEn, permissionKeys]) => (
+                  <div key={labelEs} className="rounded-xl border border-secondary-300 bg-secondary-50 p-4">
+                    <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? labelEn : labelEs}</p>
+                    <div className="mt-4 space-y-3">
+                      {permissionKeys.map((permissionKey) => {
+                        const checked = companySettings.permission_overrides?.permissions?.[permissionKey]?.includes(selectedPermissionRole)
+                        return (
+                          <label key={permissionKey} className="flex cursor-pointer items-start justify-between gap-4 rounded-xl border border-secondary-300 bg-white px-4 py-3">
+                            <div>
+                              <p className="font-semibold text-dark-DEFAULT">{PERMISSION_LABELS[permissionKey] || permissionKey}</p>
+                              <p className="mt-1 text-sm leading-6 text-dark-light">
+                                {PERMISSION_DESCRIPTIONS[permissionKey]?.[isEnglish ? 'en' : 'es'] || ''}
+                              </p>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(checked)}
+                              onChange={() => togglePermissionRole('permissions', permissionKey, selectedPermissionRole)}
+                              className="mt-1 h-5 w-5 accent-primary-500"
+                            />
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -941,23 +1192,33 @@ export default function ConfiguracionPage() {
 
         {activeTab === 'apariencia' && (
           <div className="space-y-6">
+            <div className="rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Live preview settings' : 'Ajustes de vista inmediata'}</p>
+              <p className="mt-2 text-sm leading-6 text-dark-light">
+                {isEnglish
+                  ? 'Theme and language apply immediately in the workspace. Save them to keep the same experience on your next visit.'
+                  : 'El tema y el idioma se aplican de inmediato en el panel. Guardalos para mantener la misma experiencia en tu proxima visita.'}
+              </p>
+            </div>
+
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Tema</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Theme' : 'Tema'}</label>
                 <select value={userPreferences.theme} onChange={(event) => updateUserPreferenceField('theme', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
-                  <option value="light">Light</option>
-                  <option value="system">System</option>
+                  <option value="light">{isEnglish ? 'Light' : 'Claro'}</option>
+                  <option value="dark">{isEnglish ? 'Dark' : 'Oscuro'}</option>
+                  <option value="system">{isEnglish ? 'Follow system' : 'Seguir sistema'}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Densidad</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Density' : 'Densidad'}</label>
                 <select value={userPreferences.density} onChange={(event) => updateUserPreferenceField('density', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
-                  <option value="comfortable">Comfortable</option>
-                  <option value="compact">Compact</option>
+                  <option value="comfortable">{isEnglish ? 'Comfortable' : 'Comoda'}</option>
+                  <option value="compact">{isEnglish ? 'Compact' : 'Compacta'}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Formato de fecha</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Date format' : 'Formato de fecha'}</label>
                 <select value={userPreferences.date_format} onChange={(event) => updateUserPreferenceField('date_format', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
                   <option value="dd/mm/yyyy">DD/MM/YYYY</option>
                   <option value="mm/dd/yyyy">MM/DD/YYYY</option>
@@ -965,7 +1226,7 @@ export default function ConfiguracionPage() {
                 </select>
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Idioma</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Language' : 'Idioma'}</label>
                 <select value={userPreferences.language} onChange={(event) => updateUserPreferenceField('language', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
                   <option value="es-DO">Espanol (DO)</option>
                   <option value="en-US">English (US)</option>
@@ -974,9 +1235,9 @@ export default function ConfiguracionPage() {
             </div>
 
             {[
-              ['sidebar_collapsed', 'Sidebar plegado por defecto'],
-              ['reduce_motion', 'Reducir animaciones'],
-              ['show_dashboard_totals', 'Mostrar totales en dashboard'],
+              ['sidebar_collapsed', isEnglish ? 'Collapse sidebar by default' : 'Dejar el menu lateral plegado por defecto'],
+              ['reduce_motion', isEnglish ? 'Reduce animations' : 'Reducir animaciones'],
+              ['show_dashboard_totals', isEnglish ? 'Show totals on dashboard' : 'Mostrar totales en dashboard'],
             ].map(([key, label]) => (
               <label key={key} className={`${checkboxCardClass} flex cursor-pointer items-center justify-between gap-4`}>
                 <span className="font-semibold text-dark-DEFAULT">{label}</span>
@@ -989,7 +1250,7 @@ export default function ConfiguracionPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600"
             >
               <Palette className="h-5 w-5" />
-              <span>{loadingKey === 'Apariencia actualizada' ? 'Aplicando...' : 'Guardar apariencia'}</span>
+              <span>{loadingKey === 'Apariencia actualizada' ? (isEnglish ? 'Applying...' : 'Aplicando...') : (isEnglish ? 'Save appearance' : 'Guardar apariencia')}</span>
             </button>
           </div>
         )}
@@ -1031,74 +1292,118 @@ export default function ConfiguracionPage() {
         {activeTab === 'email' && (
           <div className="space-y-6">
             <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-800">Como funciona el envio</p>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-800">{isEnglish ? 'How sending works' : 'Como funciona el envio'}</p>
               <p className="mt-2 leading-6">
-                La factura se envia al correo del cliente registrado en la factura.
-                Los campos <strong>Reply-To</strong>, <strong>CC</strong> y la firma solo personalizan el mensaje.
+                {isEnglish
+                  ? 'Invoices are sent to the email saved on the customer record. Reply email, copy recipients, and signature only personalize the message.'
+                  : 'La factura se envia al correo guardado en la ficha del cliente. El correo para respuestas, la copia y la firma solo personalizan el mensaje.'}
               </p>
               <p className="mt-2 leading-6">
-                La cuenta que realmente envia el correo se configura en <strong>backend/.env</strong> con
-                <strong> MAIL_SERVER</strong>, <strong>MAIL_PORT</strong>, <strong>MAIL_USERNAME</strong>,
-                <strong> MAIL_PASSWORD</strong> y, si quieres, <strong>MAIL_DEFAULT_SENDER</strong>.
+                {isEnglish
+                  ? 'The sending mailbox is connected once by the technical team. Here your team only defines the tone, wording, and optional recipients.'
+                  : 'La cuenta que realmente envia el correo la conecta el equipo tecnico una sola vez. Aqui tu equipo solo define el tono del mensaje y los destinatarios opcionales.'}
               </p>
               <p className="mt-2 leading-6">
-                Si usas Gmail, activa la verificacion en dos pasos y genera una <strong>App Password</strong>;
-                ese valor es el que debes colocar en <strong>MAIL_PASSWORD</strong>, no tu contrasena normal.
+                {isEnglish
+                  ? 'If your business uses Gmail, the safest setup is two-step verification plus an app password managed by your administrator.'
+                  : 'Si tu negocio usa Gmail, la configuracion mas segura es activar la verificacion en dos pasos y usar una contrasena de aplicacion gestionada por el administrador.'}
               </p>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">Reply-To</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Reply email' : 'Correo para respuestas'}</label>
                 <input type="text" value={companySettings.email_reply_to} onChange={(event) => updateCompanySettingField('email_reply_to', event.target.value)} inputMode="email" autoCapitalize="none" autoCorrect="off" autoComplete="email" spellCheck={false} className={`w-full rounded-xl border-2 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 ${companySettingErrors.email_reply_to ? 'border-red-500' : 'border-secondary-300'}`} />
                 {companySettingErrors.email_reply_to ? <p className="mt-1 text-sm font-semibold text-red-600">{companySettingErrors.email_reply_to}</p> : null}
               </div>
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">CC</label>
+                <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Copy recipient' : 'Enviar copia a'}</label>
                 <input type="text" value={companySettings.email_cc} onChange={(event) => updateCompanySettingField('email_cc', event.target.value)} inputMode="email" autoCapitalize="none" autoCorrect="off" autoComplete="email" spellCheck={false} className={`w-full rounded-xl border-2 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 ${companySettingErrors.email_cc ? 'border-red-500' : 'border-secondary-300'}`} />
                 {companySettingErrors.email_cc ? <p className="mt-1 text-sm font-semibold text-red-600">{companySettingErrors.email_cc}</p> : null}
               </div>
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Firma de email</label>
+              <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Email signature' : 'Firma del correo'}</label>
               <textarea value={companySettings.email_signature} onChange={(event) => updateCompanySettingField('email_signature', event.target.value)} rows={4} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
             </div>
 
             <div className="rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Plantilla de factura</p>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Invoice email template' : 'Plantilla de factura'}</p>
               <div className="mt-4 grid gap-4">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">Asunto</label>
-                  <input value={companySettings.invoice_email_subject_template} onChange={(event) => updateCompanySettingField('invoice_email_subject_template', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <label className="block text-sm font-semibold text-dark-light">{isEnglish ? 'Subject' : 'Asunto'}</label>
+                    <span className="text-xs text-dark-light">{isEnglish ? 'You can insert customer and invoice data below.' : 'Puedes insertar datos del cliente y de la factura abajo.'}</span>
+                  </div>
+                  <input ref={invoiceSubjectRef} value={companySettings.invoice_email_subject_template} onChange={(event) => updateCompanySettingField('invoice_email_subject_template', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">Mensaje inicial</label>
-                  <textarea value={companySettings.invoice_email_message_template} onChange={(event) => updateCompanySettingField('invoice_email_message_template', event.target.value)} rows={6} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                  <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Message body' : 'Mensaje inicial'}</label>
+                  <textarea ref={invoiceMessageRef} value={companySettings.invoice_email_message_template} onChange={(event) => updateCompanySettingField('invoice_email_message_template', event.target.value)} rows={6} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                </div>
+                <div className="rounded-xl border border-secondary-300 bg-white p-4">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Insert customer data' : 'Insertar datos del cliente'}</p>
+                  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {EMAIL_TEMPLATE_TOKENS.map((item) => (
+                      <button
+                        key={`invoice-${item.token}`}
+                        type="button"
+                        onClick={() => insertTokenInTemplateField('invoice_email_message_template', item.token, invoiceMessageRef)}
+                        className="rounded-xl border border-secondary-300 bg-secondary-50 px-4 py-3 text-left transition hover:border-primary-500 hover:bg-primary-50"
+                      >
+                        <p className="font-semibold text-dark-DEFAULT">{item[isEnglish ? 'en' : 'es']}</p>
+                        <p className="mt-1 text-xs text-dark-light">{item.token}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-secondary-300 bg-white p-4">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Preview' : 'Vista previa'}</p>
+                  <p className="mt-4 text-sm font-semibold text-dark-DEFAULT">{renderTemplatePreview(companySettings.invoice_email_subject_template, emailPreviewTokens)}</p>
+                  <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-secondary-50 p-4 text-sm leading-6 text-dark-light">{renderTemplatePreview(companySettings.invoice_email_message_template, emailPreviewTokens)}</pre>
                 </div>
               </div>
             </div>
 
             <div className="rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Plantilla de recibo de pago</p>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Payment receipt template' : 'Plantilla de recibo de pago'}</p>
               <div className="mt-4 grid gap-4">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">Asunto</label>
-                  <input value={companySettings.payment_receipt_subject_template} onChange={(event) => updateCompanySettingField('payment_receipt_subject_template', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                  <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Subject' : 'Asunto'}</label>
+                  <input ref={paymentSubjectRef} value={companySettings.payment_receipt_subject_template} onChange={(event) => updateCompanySettingField('payment_receipt_subject_template', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">Mensaje inicial</label>
-                  <textarea value={companySettings.payment_receipt_message_template} onChange={(event) => updateCompanySettingField('payment_receipt_message_template', event.target.value)} rows={6} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                  <label className="mb-2 block text-sm font-semibold text-dark-light">{isEnglish ? 'Message body' : 'Mensaje inicial'}</label>
+                  <textarea ref={paymentMessageRef} value={companySettings.payment_receipt_message_template} onChange={(event) => updateCompanySettingField('payment_receipt_message_template', event.target.value)} rows={6} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
-                <p className="text-xs leading-5 text-dark-light">
-                  Variables disponibles: <strong>{'{{customer_name}}'}</strong>, <strong>{'{{company_name}}'}</strong>, <strong>{'{{invoice_number}}'}</strong>, <strong>{'{{due_date}}'}</strong>, <strong>{'{{total}}'}</strong>, <strong>{'{{amount_paid}}'}</strong>, <strong>{'{{pending_balance}}'}</strong>, <strong>{'{{verification_url}}'}</strong> y <strong>{'{{verification_code}}'}</strong>.
-                </p>
+                <div className="rounded-xl border border-secondary-300 bg-white p-4">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Insert payment data' : 'Insertar datos del pago'}</p>
+                  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {EMAIL_TEMPLATE_TOKENS.map((item) => (
+                      <button
+                        key={`receipt-${item.token}`}
+                        type="button"
+                        onClick={() => insertTokenInTemplateField('payment_receipt_message_template', item.token, paymentMessageRef)}
+                        className="rounded-xl border border-secondary-300 bg-secondary-50 px-4 py-3 text-left transition hover:border-primary-500 hover:bg-primary-50"
+                      >
+                        <p className="font-semibold text-dark-DEFAULT">{item[isEnglish ? 'en' : 'es']}</p>
+                        <p className="mt-1 text-xs text-dark-light">{item.token}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-secondary-300 bg-white p-4">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">{isEnglish ? 'Preview' : 'Vista previa'}</p>
+                  <p className="mt-4 text-sm font-semibold text-dark-DEFAULT">{renderTemplatePreview(companySettings.payment_receipt_subject_template, emailPreviewTokens)}</p>
+                  <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-secondary-50 p-4 text-sm leading-6 text-dark-light">{renderTemplatePreview(companySettings.payment_receipt_message_template, emailPreviewTokens)}</pre>
+                </div>
               </div>
             </div>
             {[
-              ['auto_send_invoice', 'Enviar factura automaticamente'],
-              ['attach_pdf_to_email', 'Adjuntar PDF al correo'],
-              ['send_payment_receipt', 'Enviar recibo al registrar pago'],
+              ['auto_send_invoice', isEnglish ? 'Send invoice automatically' : 'Enviar factura automaticamente'],
+              ['attach_pdf_to_email', isEnglish ? 'Attach PDF to the email' : 'Adjuntar PDF al correo'],
+              ['send_payment_receipt', isEnglish ? 'Send receipt after recording payment' : 'Enviar recibo al registrar pago'],
             ].map(([key, label]) => (
               <label key={key} className={`${checkboxCardClass} flex cursor-pointer items-center justify-between gap-4`}>
                 <span className="font-semibold text-dark-DEFAULT">{label}</span>
@@ -1112,7 +1417,7 @@ export default function ConfiguracionPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-primary-500 px-6 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Mail className="h-5 w-5" />
-              <span>{loadingKey === 'Ajustes de email actualizados' ? 'Guardando...' : 'Guardar email'}</span>
+              <span>{loadingKey === 'Ajustes de email actualizados' ? (isEnglish ? 'Saving...' : 'Guardando...') : (isEnglish ? 'Save email settings' : 'Guardar email')}</span>
             </button>
           </div>
         )}
@@ -1120,9 +1425,3 @@ export default function ConfiguracionPage() {
     </div>
   )
 }
-
-
-
-
-
-

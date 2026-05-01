@@ -64,6 +64,23 @@ function App() {
     initialize()
   }, [initialize])
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    const handleSchemeChange = () => {
+      const preferences = getStoredUserPreferences()
+      if (preferences.theme === 'system') {
+        applyUserPreferences(preferences)
+      }
+    }
+
+    mediaQuery.addEventListener?.('change', handleSchemeChange)
+    return () => {
+      mediaQuery.removeEventListener?.('change', handleSchemeChange)
+    }
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <Router>

@@ -3,7 +3,9 @@ import { Banknote, Calendar, FileText, Save, User, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { pagosApi } from '../../hooks/useApi'
+import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
 import { formatCurrency, formatDate, formatPaymentMethod, todayISO } from '../../utils/formatters'
+import { formatMoneyInput } from '../../utils/inputFormatters'
 import { validatePaymentForm } from '../../utils/validators'
 
 const buildFormState = (invoice) => ({
@@ -67,6 +69,11 @@ export default function PaymentModal({
       return
     }
 
+    if (name === 'amount') {
+      setFormData((prev) => ({ ...prev, amount: formatMoneyInput(value) }))
+      return
+    }
+
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
@@ -117,7 +124,7 @@ export default function PaymentModal({
       if (emailDelivery?.attempted && emailDelivery?.sent) {
         toast.success('Recibo enviado al correo del cliente')
       } else if (emailDelivery?.attempted && emailDelivery?.error) {
-        toast.error(`Pago registrado, pero el recibo no se pudo enviar: ${emailDelivery.error}`)
+        toast.error(`Pago registrado, pero el recibo no se pudo enviar: ${getInvoiceEmailErrorMessage(emailDelivery.error)}`)
       }
       onSuccess()
     } catch (error) {
@@ -231,13 +238,11 @@ export default function PaymentModal({
                     Monto a aplicar
                   </label>
                   <input
-                    type="number"
+                    type="text"
                     name="amount"
                     value={formData.amount}
                     onChange={handleChange}
-                    min="0.01"
-                    max={selectedReceivable ? Number(selectedReceivable.pending_balance || 0) : undefined}
-                    step="0.01"
+                    inputMode="decimal"
                     className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
                     required
                   />

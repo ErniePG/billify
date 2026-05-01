@@ -25,12 +25,14 @@ def summarize_adjustment_notes(
         invoice_id = int(row['invoice_id'])
         amount = to_decimal(row.get('amount'))
         summary = summaries.setdefault(invoice_id, empty_adjustment_summary())
-        summary['signed_total'] += amount
+        note_type = infer_adjustment_note_type(row)
+        signed_amount = amount if note_type == 'credito' else amount * Decimal('-1')
+        summary['signed_total'] += signed_amount
 
-        if amount >= 0:
+        if note_type == 'credito':
             summary['credit_total'] += amount
         else:
-            summary['debit_total'] += abs(amount)
+            summary['debit_total'] += amount
 
     return summaries
 
@@ -39,8 +41,10 @@ def infer_adjustment_note_type(note: dict[str, Any] | None) -> str:
     if not note:
         return 'credito'
 
-    amount = Decimal(str(note.get('amount') or 0))
     note_number = str(note.get('note_number') or '').upper()
-    if amount < 0 or note_number.startswith('ND-'):
+    if note_number.startswith('ND-'):
+        return 'debito'
+    amount = Decimal(str(note.get('amount') or 0))
+    if amount < 0:
         return 'debito'
     return 'credito'

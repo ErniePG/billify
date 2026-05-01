@@ -1,10 +1,10 @@
 import { create } from 'zustand'
+import { API_URL } from '../config/api'
 import { isSupabaseConfigured, supabase } from '../config/supabase'
 import { buildProfileFromAuthUser } from '../utils/authProfile'
 import { parseApiResponse } from '../utils/apiResponse'
 
 const isAbortError = (error) => error?.name === 'AbortError'
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 let authStateSubscription = null
 let initializePromise = null
 
@@ -43,6 +43,12 @@ const normalizeAuthError = (error) => {
   if (error?.message?.includes('Database error saving new user')) {
     return new Error(
       'Supabase no pudo guardar el nuevo usuario. Ejecuta el SQL fix_auth_signup_trigger.sql y vuelve a intentar.'
+    )
+  }
+
+  if (error?.message?.includes('Error sending confirmation email')) {
+    return new Error(
+      'Supabase no pudo enviar el correo de confirmacion. Revisa en Supabase Authentication > URL Configuration que el Site URL y los Redirect URLs incluyan este dominio, y en Authentication > Email que el proveedor SMTP este funcionando.'
     )
   }
 
@@ -303,10 +309,14 @@ export const useAuthStore = create((set, get) => ({
   // Registro con Supabase Auth
   signUp: async (email, password, metadata = {}) => {
     try {
+      const emailRedirectTo = `${window.location.origin}/login`
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: metadata },
+        options: {
+          data: metadata,
+          emailRedirectTo,
+        },
       })
       if (error) throw error
 
@@ -389,8 +399,7 @@ export const useAuthStore = create((set, get) => ({
       const formData = new FormData()
       formData.append('file', file)
 
-      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
-      const response = await fetch(`${apiUrl}/auth/avatar`, {
+      const response = await fetch(`${API_URL}/auth/avatar`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,

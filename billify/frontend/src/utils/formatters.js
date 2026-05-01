@@ -18,7 +18,8 @@ import { getStoredUserPreferences } from './userPreferences'
  */
 export const formatCurrency = (amount, currency = 'RD$') => {
   if (amount === null || amount === undefined || isNaN(amount)) return `${currency} 0.00`
-  return `${currency} ${parseFloat(amount).toLocaleString('es-DO', {
+  const language = getStoredUserPreferences().language || 'es-DO'
+  return `${currency} ${parseFloat(amount).toLocaleString(language, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   })}`
@@ -68,7 +69,7 @@ export const formatDateTime = (dateString) => {
   try {
     const date = new Date(dateString)
     const language = getStoredUserPreferences().language || 'es-DO'
-    return date.toLocaleDateString(language, {
+    return date.toLocaleString(language, {
       day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit'
     })

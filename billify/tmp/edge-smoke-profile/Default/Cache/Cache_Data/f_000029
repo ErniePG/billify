@@ -1,0 +1,1351 @@
+import { createHotContext as __vite__createHotContext } from "/@vite/client";import.meta.hot = __vite__createHotContext("/src/components/empresas/SucursalesModal.jsx");import.meta.env = {"BASE_URL": "/", "DEV": true, "MODE": "development", "PROD": false, "SSR": false, "VITE_API_URL": "http://localhost:5000/api", "VITE_APP_NAME": "Billify", "VITE_APP_VERSION": "1.0.0", "VITE_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR4aHN2cHB6YWZzcG52emdodnJwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA2OTc5MzYsImV4cCI6MjA4NjI3MzkzNn0.Y1ELQDSopFrtXKYAZZ7XeAxgI5V5XUwqHUbrahkldfE", "VITE_SUPABASE_URL": "https://dxhsvppzafspnvzghvrp.supabase.co"};import __vite__cjsImport0_react_jsxDevRuntime from "/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=156d74e0"; const Fragment = __vite__cjsImport0_react_jsxDevRuntime["Fragment"]; const jsxDEV = __vite__cjsImport0_react_jsxDevRuntime["jsxDEV"];
+import * as RefreshRuntime from "/@react-refresh";
+const inWebWorker = typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope;
+let prevRefreshReg;
+let prevRefreshSig;
+if (import.meta.hot && !inWebWorker) {
+  if (!window.$RefreshReg$) {
+    throw new Error(
+      "@vitejs/plugin-react can't detect preamble. Something is wrong."
+    );
+  }
+  prevRefreshReg = window.$RefreshReg$;
+  prevRefreshSig = window.$RefreshSig$;
+  window.$RefreshReg$ = RefreshRuntime.getRefreshReg("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx");
+  window.$RefreshSig$ = RefreshRuntime.createSignatureFunctionForTransform;
+}
+var _s = $RefreshSig$();
+import __vite__cjsImport3_react from "/node_modules/.vite/deps/react.js?v=156d74e0"; const useCallback = __vite__cjsImport3_react["useCallback"]; const useEffect = __vite__cjsImport3_react["useEffect"]; const useState = __vite__cjsImport3_react["useState"];
+import { useQueryClient } from "/node_modules/.vite/deps/@tanstack_react-query.js?v=156d74e0";
+import {
+  AlertTriangle,
+  Building2,
+  CalendarDays,
+  Edit2,
+  FileText,
+  Hash,
+  Mail,
+  MapPin,
+  Package,
+  Phone,
+  Plus,
+  Save,
+  Star,
+  Trash2,
+  X
+} from "/node_modules/.vite/deps/lucide-react.js?v=156d74e0";
+import toast from "/node_modules/.vite/deps/react-hot-toast.js?v=156d74e0";
+import { useAuthStore } from "/src/store/authStore.js?t=1777592780990";
+import { invalidateBranchWorkspace } from "/src/hooks/useWorkspaceQueries.js?t=1777592780990";
+import { getEmailValidationMessage } from "/src/utils/validators.js?t=1777592850650";
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const emptyForm = {
+  name: "",
+  code: "",
+  address: "",
+  phone: "",
+  email: "",
+  ncf_series: "",
+  warehouse: "",
+  is_main: false,
+  is_active: true,
+  sequence_start_number: "1",
+  sequence_current_number: "0",
+  sequence_end_number: "999999",
+  sequence_expiry_date: ""
+};
+const sequenceAlertStyles = {
+  ok: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  warning: "border-amber-200 bg-amber-50 text-amber-700",
+  critical: "border-orange-200 bg-orange-50 text-orange-700",
+  exhausted: "border-red-200 bg-red-50 text-red-700",
+  expired: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+};
+const formatSequenceValue = (value) => {
+  const numeric = Number.parseInt(value, 10);
+  if (!Number.isFinite(numeric)) return "0";
+  return numeric.toLocaleString("es-DO");
+};
+export default function SucursalesModal({ empresa, onClose }) {
+  _s();
+  const queryClient = useQueryClient();
+  const [sucursales, setSucursales] = useState([]);
+  const [stats, setStats] = useState({ total: 0, active: 0, main: 0, sequence_alerts: 0 });
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editingSucursal, setEditingSucursal] = useState(null);
+  const [formData, setFormData] = useState(emptyForm);
+  const [formErrors, setFormErrors] = useState({});
+  const { getToken } = useAuthStore();
+  const fetchSucursales = useCallback(async () => {
+    if (!empresa?.id) return;
+    setLoading(true);
+    try {
+      const token = getToken();
+      const response = await fetch(`${API_URL}/branches?company_id=${empresa.id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!response.ok) throw new Error("Error al cargar sucursales");
+      const data = await response.json();
+      if (!data.success) throw new Error(data.error || "Error al cargar sucursales");
+      const all = data.data || [];
+      const backendStats = data.stats || {};
+      setSucursales(all);
+      setStats({
+        total: backendStats.total ?? all.length,
+        active: backendStats.active ?? all.filter((item) => item.is_active).length,
+        main: backendStats.main ?? all.filter((item) => item.is_main).length,
+        sequence_alerts: backendStats.sequence_alerts ?? all.filter((item) => ["warning", "critical", "exhausted", "expired"].includes(item.invoice_sequence?.alert_level)).length
+      });
+    } catch (error) {
+      console.error("Error fetching branches:", error);
+      toast.error(error.message || "Error al cargar sucursales");
+    } finally {
+      setLoading(false);
+    }
+  }, [empresa?.id, getToken]);
+  useEffect(() => {
+    void fetchSucursales();
+  }, [fetchSucursales]);
+  const resetForm = () => {
+    setFormData(emptyForm);
+    setFormErrors({});
+    setEditingSucursal(null);
+    setShowForm(false);
+  };
+  const handleInputChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    setFormData((current) => ({
+      ...current,
+      [name]: type === "checkbox" ? checked : value
+    }));
+    if (name === "email" && formErrors.email) {
+      setFormErrors((current) => ({ ...current, email: "" }));
+    }
+  };
+  const handleEdit = (sucursal) => {
+    const sequence = sucursal.invoice_sequence || {};
+    setEditingSucursal(sucursal);
+    setFormData({
+      name: sucursal.name || "",
+      code: sucursal.code || "",
+      address: sucursal.address || "",
+      phone: sucursal.phone || "",
+      email: sucursal.email || "",
+      ncf_series: sucursal.ncf_series || "",
+      warehouse: sucursal.warehouse || "",
+      is_main: Boolean(sucursal.is_main),
+      is_active: sucursal.is_active !== false,
+      sequence_start_number: String(sequence.start_number ?? 1),
+      sequence_current_number: String(sequence.current_number ?? 0),
+      sequence_end_number: String(sequence.end_number ?? 999999),
+      sequence_expiry_date: sequence.expiry_date || ""
+    });
+    setFormErrors({});
+    setShowForm(true);
+  };
+  const handleDelete = async (sucursalId) => {
+    if (!confirm("¿Estás seguro de desactivar esta sucursal?")) return;
+    try {
+      const token = getToken();
+      const response = await fetch(`${API_URL}/branches/${sucursalId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || "Error al desactivar sucursal");
+      toast.success("Sucursal desactivada");
+      await fetchSucursales();
+      await invalidateBranchWorkspace(queryClient, empresa.id);
+    } catch (error) {
+      toast.error(error.message || "Error al desactivar sucursal");
+    }
+  };
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const emailError = getEmailValidationMessage(formData.email);
+    if (emailError) {
+      setFormErrors({ email: emailError });
+      toast.error(emailError);
+      return;
+    }
+    setFormErrors({});
+    setSubmitting(true);
+    try {
+      const token = getToken();
+      const payload = {
+        ...formData,
+        company_id: empresa.id
+      };
+      const endpoint = editingSucursal ? `${API_URL}/branches/${editingSucursal.id}` : `${API_URL}/branches`;
+      const method = editingSucursal ? "PUT" : "POST";
+      const response = await fetch(endpoint, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Error al guardar sucursal");
+      }
+      toast.success(editingSucursal ? "Sucursal actualizada" : "Sucursal creada");
+      await fetchSucursales();
+      await invalidateBranchWorkspace(queryClient, empresa.id);
+      resetForm();
+    } catch (error) {
+      toast.error(error.message || "Error al guardar sucursal");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const renderSequenceAlert = (sequence) => {
+    if (!sequence) {
+      return /* @__PURE__ */ jsxDEV("span", { className: "rounded-full border border-secondary-300 bg-secondary-50 px-3 py-1 text-xs font-semibold text-dark-light", children: "Secuencia pendiente" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 238,
+        columnNumber: 9
+      }, this);
+    }
+    const alertLevel = sequence.alert_level || "ok";
+    const labelMap = {
+      ok: "Operativa",
+      warning: "Quedan pocos números",
+      critical: "Secuencia crítica",
+      exhausted: "Secuencia agotada",
+      expired: "Secuencia vencida"
+    };
+    return /* @__PURE__ */ jsxDEV("span", { className: `rounded-full border px-3 py-1 text-xs font-semibold ${sequenceAlertStyles[alertLevel] || sequenceAlertStyles.ok}`, children: labelMap[alertLevel] }, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+      lineNumber: 254,
+      columnNumber: 7
+    }, this);
+  };
+  const bodyMaxHeight = showForm ? "max-h-[calc(90vh-13.5rem)]" : "max-h-[calc(90vh-15rem)]";
+  return /* @__PURE__ */ jsxDEV("div", { className: "fixed inset-0 z-50 bg-black/55 p-4", children: /* @__PURE__ */ jsxDEV("div", { className: "flex h-full items-center justify-center overflow-y-auto", children: /* @__PURE__ */ jsxDEV("div", { className: "flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl", children: [
+    /* @__PURE__ */ jsxDEV("div", { className: "bg-gradient-to-r from-primary-500 to-secondary-500 p-6 text-dark-DEFAULT", children: [
+      /* @__PURE__ */ jsxDEV("div", { className: "flex items-start justify-between gap-4", children: [
+        /* @__PURE__ */ jsxDEV("div", { children: [
+          /* @__PURE__ */ jsxDEV("h2", { className: "text-2xl font-bold", children: "Gestionar sucursales" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 269,
+            columnNumber: 17
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-1 text-sm text-dark-light", children: empresa.legal_name }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 270,
+            columnNumber: 17
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 268,
+          columnNumber: 15
+        }, this),
+        /* @__PURE__ */ jsxDEV("button", { onClick: onClose, className: "rounded-lg p-2 transition hover:bg-white/20", children: /* @__PURE__ */ jsxDEV(X, { className: "h-6 w-6" }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 273,
+          columnNumber: 17
+        }, this) }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 272,
+          columnNumber: 15
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 267,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV("div", { className: "mt-6 grid gap-4 md:grid-cols-4", children: [
+        /* @__PURE__ */ jsxDEV("div", { className: "rounded-xl bg-white/12 p-4 backdrop-blur-sm", children: [
+          /* @__PURE__ */ jsxDEV("p", { className: "text-sm opacity-90", children: "Total" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 279,
+            columnNumber: 17
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-2 text-3xl font-bold", children: stats.total }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 280,
+            columnNumber: 17
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 278,
+          columnNumber: 15
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "rounded-xl bg-white/12 p-4 backdrop-blur-sm", children: [
+          /* @__PURE__ */ jsxDEV("p", { className: "text-sm opacity-90", children: "Activas" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 283,
+            columnNumber: 17
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-2 text-3xl font-bold", children: stats.active }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 284,
+            columnNumber: 17
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 282,
+          columnNumber: 15
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "rounded-xl bg-white/12 p-4 backdrop-blur-sm", children: [
+          /* @__PURE__ */ jsxDEV("p", { className: "text-sm opacity-90", children: "Principal" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 287,
+            columnNumber: 17
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-2 text-3xl font-bold", children: stats.main }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 288,
+            columnNumber: 17
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 286,
+          columnNumber: 15
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "rounded-xl bg-white/12 p-4 backdrop-blur-sm", children: [
+          /* @__PURE__ */ jsxDEV("p", { className: "text-sm opacity-90", children: "Alertas de numeración" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 291,
+            columnNumber: 17
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-2 text-3xl font-bold", children: stats.sequence_alerts }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 292,
+            columnNumber: 17
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 290,
+          columnNumber: 15
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 277,
+        columnNumber: 13
+      }, this)
+    ] }, void 0, true, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+      lineNumber: 266,
+      columnNumber: 11
+    }, this),
+    /* @__PURE__ */ jsxDEV("div", { className: `overflow-y-auto p-6 ${bodyMaxHeight}`, children: !showForm ? /* @__PURE__ */ jsxDEV(Fragment, { children: [
+      /* @__PURE__ */ jsxDEV("div", { className: "mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", children: [
+        /* @__PURE__ */ jsxDEV("div", { children: [
+          /* @__PURE__ */ jsxDEV("h3", { className: "text-lg font-semibold text-dark-DEFAULT", children: [
+            "Sucursales (",
+            sucursales.length,
+            ")"
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 302,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-1 text-sm text-dark-light", children: "Cada sucursal mantiene su almacén, prefijo operativo y control de numeración asociado." }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 303,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 301,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV(
+          "button",
+          {
+            onClick: () => setShowForm(true),
+            className: "inline-flex items-center gap-2 rounded-lg bg-primary-500 px-4 py-2 font-semibold text-dark-DEFAULT transition hover:bg-primary-600",
+            children: [
+              /* @__PURE__ */ jsxDEV(Plus, { className: "h-5 w-5" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 311,
+                columnNumber: 21
+              }, this),
+              /* @__PURE__ */ jsxDEV("span", { children: "Nueva sucursal" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 312,
+                columnNumber: 21
+              }, this)
+            ]
+          },
+          void 0,
+          true,
+          {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 307,
+            columnNumber: 19
+          },
+          this
+        )
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 300,
+        columnNumber: 17
+      }, this),
+      loading ? /* @__PURE__ */ jsxDEV("div", { className: "py-12 text-center", children: [
+        /* @__PURE__ */ jsxDEV("div", { className: "inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-primary-500 border-r-transparent" }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 318,
+          columnNumber: 21
+        }, this),
+        /* @__PURE__ */ jsxDEV("p", { className: "mt-4 text-dark-light", children: "Cargando sucursales..." }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 319,
+          columnNumber: 21
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 317,
+        columnNumber: 15
+      }, this) : sucursales.length === 0 ? /* @__PURE__ */ jsxDEV("div", { className: "py-12 text-center", children: [
+        /* @__PURE__ */ jsxDEV(Building2, { className: "mx-auto mb-4 h-16 w-16 text-dark-light" }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 323,
+          columnNumber: 21
+        }, this),
+        /* @__PURE__ */ jsxDEV("p", { className: "text-dark-light", children: "No hay sucursales registradas" }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 324,
+          columnNumber: 21
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 322,
+        columnNumber: 15
+      }, this) : /* @__PURE__ */ jsxDEV("div", { className: "grid gap-4", children: sucursales.map((sucursal) => {
+        const sequence = sucursal.invoice_sequence;
+        return /* @__PURE__ */ jsxDEV(
+          "div",
+          {
+            className: `rounded-2xl border-2 p-5 transition ${sucursal.is_active ? "border-secondary-300 bg-white hover:border-primary-500" : "border-gray-300 bg-gray-50 opacity-70"}`,
+            children: /* @__PURE__ */ jsxDEV("div", { className: "flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between", children: [
+              /* @__PURE__ */ jsxDEV("div", { className: "flex-1", children: [
+                /* @__PURE__ */ jsxDEV("div", { className: "flex flex-wrap items-center gap-2", children: [
+                  /* @__PURE__ */ jsxDEV("h4", { className: "text-lg font-bold text-dark-DEFAULT", children: sucursal.name }, void 0, false, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 343,
+                    columnNumber: 33
+                  }, this),
+                  sucursal.is_main ? /* @__PURE__ */ jsxDEV("span", { className: "inline-flex items-center gap-1 rounded-full bg-primary-500 px-2.5 py-1 text-xs font-semibold text-dark-DEFAULT", children: [
+                    /* @__PURE__ */ jsxDEV(Star, { className: "h-3 w-3 fill-current" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 346,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: "Principal" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 347,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 345,
+                    columnNumber: 29
+                  }, this) : null,
+                  !sucursal.is_active ? /* @__PURE__ */ jsxDEV("span", { className: "rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700", children: "Inactiva" }, void 0, false, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 351,
+                    columnNumber: 29
+                  }, this) : null,
+                  renderSequenceAlert(sequence)
+                ] }, void 0, true, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 342,
+                  columnNumber: 31
+                }, this),
+                /* @__PURE__ */ jsxDEV("div", { className: "mt-4 grid gap-3 text-sm text-dark-light md:grid-cols-2 xl:grid-cols-3", children: [
+                  sucursal.code ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(Hash, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 359,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Código: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sucursal.code }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 360,
+                        columnNumber: 51
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 360,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 358,
+                    columnNumber: 29
+                  }, this) : null,
+                  sequence ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(FileText, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 365,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Prefijo: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sequence.prefix }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 366,
+                        columnNumber: 52
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 366,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 364,
+                    columnNumber: 29
+                  }, this) : null,
+                  sucursal.warehouse ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(Package, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 371,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Almacén: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sucursal.warehouse }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 372,
+                        columnNumber: 52
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 372,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 370,
+                    columnNumber: 29
+                  }, this) : null,
+                  sequence ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(FileText, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 377,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Próxima factura: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sequence.next_invoice_number }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 378,
+                        columnNumber: 60
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 378,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 376,
+                    columnNumber: 29
+                  }, this) : null,
+                  sequence ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(AlertTriangle, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 383,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Disponibles: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: formatSequenceValue(sequence.remaining_numbers) }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 384,
+                        columnNumber: 56
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 384,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 382,
+                    columnNumber: 29
+                  }, this) : null,
+                  sequence?.expiry_date ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(CalendarDays, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 389,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Vence: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sequence.expiry_date }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 390,
+                        columnNumber: 50
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 390,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 388,
+                    columnNumber: 29
+                  }, this) : null,
+                  sucursal.ncf_series ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(FileText, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 395,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: [
+                      "Serie: ",
+                      /* @__PURE__ */ jsxDEV("strong", { children: sucursal.ncf_series }, void 0, false, {
+                        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                        lineNumber: 396,
+                        columnNumber: 50
+                      }, this)
+                    ] }, void 0, true, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 396,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 394,
+                    columnNumber: 29
+                  }, this) : null,
+                  sucursal.phone ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(Phone, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 401,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: sucursal.phone }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 402,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 400,
+                    columnNumber: 29
+                  }, this) : null,
+                  sucursal.email ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2", children: [
+                    /* @__PURE__ */ jsxDEV(Mail, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 407,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: sucursal.email }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 408,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 406,
+                    columnNumber: 29
+                  }, this) : null,
+                  sucursal.address ? /* @__PURE__ */ jsxDEV("div", { className: "flex items-center gap-2 md:col-span-2 xl:col-span-3", children: [
+                    /* @__PURE__ */ jsxDEV(MapPin, { className: "h-4 w-4 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 413,
+                      columnNumber: 37
+                    }, this),
+                    /* @__PURE__ */ jsxDEV("span", { children: sucursal.address }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 414,
+                      columnNumber: 37
+                    }, this)
+                  ] }, void 0, true, {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 412,
+                    columnNumber: 29
+                  }, this) : null
+                ] }, void 0, true, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 356,
+                  columnNumber: 31
+                }, this)
+              ] }, void 0, true, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 341,
+                columnNumber: 29
+              }, this),
+              /* @__PURE__ */ jsxDEV("div", { className: "flex gap-2 lg:ml-4", children: [
+                /* @__PURE__ */ jsxDEV(
+                  "button",
+                  {
+                    onClick: () => handleEdit(sucursal),
+                    className: "rounded-lg p-2 transition hover:bg-primary-100",
+                    title: "Editar",
+                    children: /* @__PURE__ */ jsxDEV(Edit2, { className: "h-5 w-5 text-primary-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 426,
+                      columnNumber: 33
+                    }, this)
+                  },
+                  void 0,
+                  false,
+                  {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 421,
+                    columnNumber: 31
+                  },
+                  this
+                ),
+                !sucursal.is_main ? /* @__PURE__ */ jsxDEV(
+                  "button",
+                  {
+                    onClick: () => handleDelete(sucursal.id),
+                    className: "rounded-lg p-2 transition hover:bg-red-100",
+                    title: "Desactivar",
+                    children: /* @__PURE__ */ jsxDEV(Trash2, { className: "h-5 w-5 text-red-600" }, void 0, false, {
+                      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                      lineNumber: 434,
+                      columnNumber: 35
+                    }, this)
+                  },
+                  void 0,
+                  false,
+                  {
+                    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                    lineNumber: 429,
+                    columnNumber: 27
+                  },
+                  this
+                ) : null
+              ] }, void 0, true, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 420,
+                columnNumber: 29
+              }, this)
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 340,
+              columnNumber: 27
+            }, this)
+          },
+          sucursal.id,
+          false,
+          {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 332,
+            columnNumber: 21
+          },
+          this
+        );
+      }) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 327,
+        columnNumber: 15
+      }, this)
+    ] }, void 0, true, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+      lineNumber: 299,
+      columnNumber: 13
+    }, this) : /* @__PURE__ */ jsxDEV(Fragment, { children: [
+      /* @__PURE__ */ jsxDEV("div", { className: "mb-6 flex items-center justify-between gap-3", children: [
+        /* @__PURE__ */ jsxDEV("div", { children: [
+          /* @__PURE__ */ jsxDEV("h3", { className: "text-lg font-semibold text-dark-DEFAULT", children: editingSucursal ? "Editar sucursal" : "Nueva sucursal" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 449,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("p", { className: "mt-1 text-sm text-dark-light", children: "Define datos operativos, almacén y límites de numeración desde una sola vista." }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 452,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 448,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("button", { onClick: resetForm, className: "text-dark-light transition hover:text-dark-DEFAULT", children: /* @__PURE__ */ jsxDEV(X, { className: "h-6 w-6" }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 457,
+          columnNumber: 21
+        }, this) }, void 0, false, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 456,
+          columnNumber: 19
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 447,
+        columnNumber: 17
+      }, this),
+      /* @__PURE__ */ jsxDEV("form", { onSubmit: handleSubmit, className: "space-y-6", children: [
+        /* @__PURE__ */ jsxDEV("div", { className: "grid gap-4 md:grid-cols-2", children: [
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: [
+              "Nombre ",
+              /* @__PURE__ */ jsxDEV("span", { className: "text-red-500", children: "*" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 465,
+                columnNumber: 32
+              }, this)
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 464,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "text",
+                name: "name",
+                value: formData.name,
+                onChange: handleInputChange,
+                className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none",
+                required: true
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 467,
+                columnNumber: 23
+              },
+              this
+            )
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 463,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Código" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 477,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "text",
+                name: "code",
+                value: formData.code,
+                onChange: handleInputChange,
+                placeholder: "Ej: SUC01",
+                className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 478,
+                columnNumber: 23
+              },
+              this
+            )
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 476,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 462,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { children: [
+          /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Dirección" }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 490,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV(
+            "textarea",
+            {
+              name: "address",
+              value: formData.address,
+              onChange: handleInputChange,
+              rows: 3,
+              className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+            },
+            void 0,
+            false,
+            {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 491,
+              columnNumber: 21
+            },
+            this
+          )
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 489,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "grid gap-4 md:grid-cols-2", children: [
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Teléfono" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 502,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "tel",
+                name: "phone",
+                value: formData.phone,
+                onChange: handleInputChange,
+                placeholder: "809-555-1234",
+                className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 503,
+                columnNumber: 23
+              },
+              this
+            )
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 501,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Email" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 513,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "text",
+                name: "email",
+                value: formData.email,
+                onChange: handleInputChange,
+                inputMode: "email",
+                autoCapitalize: "none",
+                autoCorrect: "off",
+                autoComplete: "email",
+                spellCheck: false,
+                className: `w-full rounded-lg border-2 px-4 py-3 focus:border-primary-500 focus:outline-none ${formErrors.email ? "border-red-500" : "border-secondary-300"}`
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 514,
+                columnNumber: 23
+              },
+              this
+            ),
+            formErrors.email ? /* @__PURE__ */ jsxDEV("p", { className: "mt-1 text-sm font-semibold text-red-600", children: formErrors.email }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 526,
+              columnNumber: 43
+            }, this) : null
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 512,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 500,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "grid gap-4 md:grid-cols-2", children: [
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Serie / prefijo visible" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 532,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "text",
+                name: "ncf_series",
+                value: formData.ncf_series,
+                onChange: handleInputChange,
+                placeholder: "Ej: B01",
+                className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 533,
+                columnNumber: 23
+              },
+              this
+            )
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 531,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("div", { children: [
+            /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Almacén" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 543,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "text",
+                name: "warehouse",
+                value: formData.warehouse,
+                onChange: handleInputChange,
+                placeholder: "Ej: ALM-PRINCIPAL",
+                className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 544,
+                columnNumber: 23
+              },
+              this
+            )
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 542,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 530,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "rounded-2xl border border-primary-500/20 bg-primary-50/70 p-5", children: [
+          /* @__PURE__ */ jsxDEV("div", { className: "flex items-start gap-3", children: [
+            /* @__PURE__ */ jsxDEV(FileText, { className: "mt-0.5 h-5 w-5 text-primary-600" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 557,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV("div", { className: "flex-1", children: [
+              /* @__PURE__ */ jsxDEV("p", { className: "text-xs font-black uppercase tracking-[0.16em] text-primary-700", children: "Numeración operativa" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 559,
+                columnNumber: 25
+              }, this),
+              /* @__PURE__ */ jsxDEV("p", { className: "mt-2 text-sm leading-6 text-dark-light", children: "Billify usa esta secuencia para generar los números de factura de la sucursal. El prefijo se toma de la serie o del código." }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 560,
+                columnNumber: 25
+              }, this)
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 558,
+              columnNumber: 23
+            }, this)
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 556,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("div", { className: "mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4", children: [
+            /* @__PURE__ */ jsxDEV("div", { children: [
+              /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Número inicial" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 568,
+                columnNumber: 25
+              }, this),
+              /* @__PURE__ */ jsxDEV(
+                "input",
+                {
+                  type: "number",
+                  min: "1",
+                  name: "sequence_start_number",
+                  value: formData.sequence_start_number,
+                  onChange: handleInputChange,
+                  className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                },
+                void 0,
+                false,
+                {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 569,
+                  columnNumber: 25
+                },
+                this
+              )
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 567,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV("div", { children: [
+              /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Último usado" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 579,
+                columnNumber: 25
+              }, this),
+              /* @__PURE__ */ jsxDEV(
+                "input",
+                {
+                  type: "number",
+                  min: "0",
+                  name: "sequence_current_number",
+                  value: formData.sequence_current_number,
+                  onChange: handleInputChange,
+                  className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                },
+                void 0,
+                false,
+                {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 580,
+                  columnNumber: 25
+                },
+                this
+              )
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 578,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV("div", { children: [
+              /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Límite final" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 590,
+                columnNumber: 25
+              }, this),
+              /* @__PURE__ */ jsxDEV(
+                "input",
+                {
+                  type: "number",
+                  min: "1",
+                  name: "sequence_end_number",
+                  value: formData.sequence_end_number,
+                  onChange: handleInputChange,
+                  className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                },
+                void 0,
+                false,
+                {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 591,
+                  columnNumber: 25
+                },
+                this
+              )
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 589,
+              columnNumber: 23
+            }, this),
+            /* @__PURE__ */ jsxDEV("div", { children: [
+              /* @__PURE__ */ jsxDEV("label", { className: "mb-2 block text-sm font-semibold text-dark-light", children: "Vencimiento" }, void 0, false, {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 601,
+                columnNumber: 25
+              }, this),
+              /* @__PURE__ */ jsxDEV(
+                "input",
+                {
+                  type: "date",
+                  name: "sequence_expiry_date",
+                  value: formData.sequence_expiry_date,
+                  onChange: handleInputChange,
+                  className: "w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
+                },
+                void 0,
+                false,
+                {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 602,
+                  columnNumber: 25
+                },
+                this
+              )
+            ] }, void 0, true, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 600,
+              columnNumber: 23
+            }, this)
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 566,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 555,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "flex flex-wrap gap-6", children: [
+          /* @__PURE__ */ jsxDEV("label", { className: "flex cursor-pointer items-center gap-2", children: [
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "checkbox",
+                name: "is_main",
+                checked: formData.is_main,
+                onChange: handleInputChange,
+                className: "h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 615,
+                columnNumber: 23
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV("span", { className: "text-sm font-semibold text-dark-light", children: "Sucursal principal" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 622,
+              columnNumber: 23
+            }, this)
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 614,
+            columnNumber: 21
+          }, this),
+          /* @__PURE__ */ jsxDEV("label", { className: "flex cursor-pointer items-center gap-2", children: [
+            /* @__PURE__ */ jsxDEV(
+              "input",
+              {
+                type: "checkbox",
+                name: "is_active",
+                checked: formData.is_active,
+                onChange: handleInputChange,
+                className: "h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                lineNumber: 625,
+                columnNumber: 23
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV("span", { className: "text-sm font-semibold text-dark-light", children: "Activa" }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 632,
+              columnNumber: 23
+            }, this)
+          ] }, void 0, true, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+            lineNumber: 624,
+            columnNumber: 21
+          }, this)
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 613,
+          columnNumber: 19
+        }, this),
+        /* @__PURE__ */ jsxDEV("div", { className: "flex justify-end gap-4 border-t-2 border-secondary-200 pt-4", children: [
+          /* @__PURE__ */ jsxDEV(
+            "button",
+            {
+              type: "button",
+              onClick: resetForm,
+              className: "rounded-lg border-2 border-secondary-300 px-6 py-3 font-semibold text-dark-light transition hover:bg-secondary-100",
+              children: "Cancelar"
+            },
+            void 0,
+            false,
+            {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 637,
+              columnNumber: 21
+            },
+            this
+          ),
+          /* @__PURE__ */ jsxDEV(
+            "button",
+            {
+              type: "submit",
+              disabled: submitting,
+              className: "inline-flex items-center gap-2 rounded-lg bg-primary-500 px-6 py-3 font-semibold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-60",
+              children: [
+                /* @__PURE__ */ jsxDEV(Save, { className: "h-5 w-5" }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 649,
+                  columnNumber: 23
+                }, this),
+                /* @__PURE__ */ jsxDEV("span", { children: submitting ? "Guardando..." : editingSucursal ? "Actualizar" : "Guardar sucursal" }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+                  lineNumber: 650,
+                  columnNumber: 23
+                }, this)
+              ]
+            },
+            void 0,
+            true,
+            {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+              lineNumber: 644,
+              columnNumber: 21
+            },
+            this
+          )
+        ] }, void 0, true, {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+          lineNumber: 636,
+          columnNumber: 19
+        }, this)
+      ] }, void 0, true, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+        lineNumber: 461,
+        columnNumber: 17
+      }, this)
+    ] }, void 0, true, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+      lineNumber: 446,
+      columnNumber: 13
+    }, this) }, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+      lineNumber: 297,
+      columnNumber: 11
+    }, this)
+  ] }, void 0, true, {
+    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+    lineNumber: 265,
+    columnNumber: 9
+  }, this) }, void 0, false, {
+    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+    lineNumber: 264,
+    columnNumber: 7
+  }, this) }, void 0, false, {
+    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx",
+    lineNumber: 263,
+    columnNumber: 5
+  }, this);
+}
+_s(SucursalesModal, "oAL+ALJsc2jKBbyuLnfVpy7SGM4=", false, function() {
+  return [useQueryClient, useAuthStore];
+});
+_c = SucursalesModal;
+var _c;
+$RefreshReg$(_c, "SucursalesModal");
+if (import.meta.hot && !inWebWorker) {
+  window.$RefreshReg$ = prevRefreshReg;
+  window.$RefreshSig$ = prevRefreshSig;
+}
+if (import.meta.hot && !inWebWorker) {
+  RefreshRuntime.__hmr_import(import.meta.url).then((currentExports) => {
+    RefreshRuntime.registerExportsForReactRefresh("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx", currentExports);
+    import.meta.hot.accept((nextExports) => {
+      if (!nextExports) return;
+      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/components/empresas/SucursalesModal.jsx", currentExports, nextExports);
+      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);
+    });
+  });
+}
+
+//# sourceMappingURL=data:application/json;base64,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LFdBZ05BLEtBcldKO0FBQUE7QUFBQTtBQUFBO0FBQUEsV0F1V0E7QUFBQSxPQXZZRjtBQUFBO0FBQUE7QUFBQTtBQUFBLFNBd1lBLEtBellGO0FBQUE7QUFBQTtBQUFBO0FBQUEsU0EwWUEsS0EzWUY7QUFBQTtBQUFBO0FBQUE7QUFBQSxTQTRZQTtBQUVKO0FBQUNoQixHQXhrQnVCSCxpQkFBZTtBQUFBLFVBQ2pCbkQsZ0JBU0NpQixZQUFZO0FBQUE7QUFBQSxLQVZYa0M7QUFBZSxJQUFBc0Y7QUFBQSxhQUFBQSxJQUFBIiwibmFtZXMiOlsidXNlQ2FsbGJhY2siLCJ1c2VFZmZlY3QiLCJ1c2VTdGF0ZSIsInVzZVF1ZXJ5Q2xpZW50IiwiQWxlcnRUcmlhbmdsZSIsIkJ1aWxkaW5nMiIsIkNhbGVuZGFyRGF5cyIsIkVkaXQyIiwiRmlsZVRleHQiLCJIYXNoIiwiTWFpbCIsIk1hcFBpbiIsIlBhY2thZ2UiLCJQaG9uZSIsIlBsdXMiLCJTYXZlIiwiU3RhciIsIlRyYXNoMiIsIlgiLCJ0b2FzdCIsInVzZUF1dGhTdG9yZSIsImludmFsaWRhdGVCcmFuY2hXb3Jrc3BhY2UiLCJnZXRFbWFpbFZhbGlkYXRpb25NZXNzYWdlIiwiQVBJX1VSTCIsImltcG9ydCIsImVudiIsIlZJVEVfQVBJX1VSTCIsImVtcHR5Rm9ybSIsIm5hbWUiLCJjb2RlIiwiYWRkcmVzcyIsInBob25lIiwiZW1haWwiLCJuY2Zfc2VyaWVzIiwid2FyZWhvdXNlIiwiaXNfbWFpbiIsImlzX2FjdGl2ZSIsInNlcXVlbmNlX3N0YXJ0X251bWJlciIsInNlcXVlbmNlX2N1cnJlbnRfbnVtYmVyIiwic2VxdWVuY2VfZW5kX251bWJlciIsInNlcXVlbmNlX2V4cGlyeV9kYXRlIiwic2VxdWVuY2VBbGVydFN0eWxlcyIsIm9rIiwid2FybmluZyIsImNyaXRpY2FsIiwiZXhoYXVzdGVkIiwiZXhwaXJlZCIsImZvcm1hdFNlcXVlbmNlVmFsdWUiLCJ2YWx1ZSIsIm51bWVyaWMiLCJOdW1iZXIiLCJwYXJzZUludCIsImlzRmluaXRlIiwidG9Mb2NhbGVTdHJpbmciLCJTdWN1cnNhbGVzTW9kYWwiLCJlbXByZXNhIiwib25DbG9zZSIsIl9zIiwicXVlcnlDbGllbnQiLCJzdWN1cnNhbGVzIiwic2V0U3VjdXJzYWxlcyIsInN0YXRzIiwic2V0U3RhdHMiLCJ0b3RhbCIsImFjdGl2ZSIsIm1haW4iLCJzZXF1ZW5jZV9hbGVydHMiLCJsb2FkaW5nIiwic2V0TG9hZGluZyIsInN1Ym1pdHRpbmciLCJzZXRTdWJtaXR0aW5nIiwic2hvd0Zvcm0iLCJzZXRTaG93Rm9ybSIsImVkaXRpbmdTdWN1cnNhbCIsInNldEVkaXRpbmdTdWN1cnNhbCIsImZvcm1EYXRhIiwic2V0Rm9ybURhdGEiLCJmb3JtRXJyb3JzIiwic2V0Rm9ybUVycm9ycyIsImdldFRva2VuIiwiZmV0Y2hTdWN1cnNhbGVzIiwiaWQiLCJ0b2tlbiIsInJlc3BvbnNlIiwiZmV0Y2giLCJoZWFkZXJzIiwiQXV0aG9yaXphdGlvbiIsIkVycm9yIiwiZGF0YSIsImpzb24iLCJzdWNjZXNzIiwiZXJyb3IiLCJhbGwiLCJiYWNrZW5kU3RhdHMiLCJsZW5ndGgiLCJmaWx0ZXIiLCJpdGVtIiwiaW5jbHVkZXMiLCJpbnZvaWNlX3NlcXVlbmNlIiwiYWxlcnRfbGV2ZWwiLCJjb25zb2xlIiwibWVzc2FnZSIsInJlc2V0Rm9ybSIsImhhbmRsZUlucHV0Q2hhbmdlIiwiZXZlbnQiLCJ0eXBlIiwiY2hlY2tlZCIsInRhcmdldCIsImN1cnJlbnQiLCJoYW5kbGVFZGl0Iiwic3VjdXJzYWwiLCJzZXF1ZW5jZSIsIkJvb2xlYW4iLCJTdHJpbmciLCJzdGFydF9udW1iZXIiLCJjdXJyZW50X251bWJlciIsImVuZF9udW1iZXIiLCJleHBpcnlfZGF0ZSIsImhhbmRsZURlbGV0ZSIsInN1Y3Vyc2FsSWQiLCJjb25maXJtIiwibWV0aG9kIiwiaGFuZGxlU3VibWl0IiwicHJldmVudERlZmF1bHQiLCJlbWFpbEVycm9yIiwicGF5bG9hZCIsImNvbXBhbnlfaWQiLCJlbmRwb2ludCIsImJvZHkiLCJKU09OIiwic3RyaW5naWZ5IiwicmVuZGVyU2VxdWVuY2VBbGVydCIsImFsZXJ0TGV2ZWwiLCJsYWJlbE1hcCIsImJvZHlNYXhIZWlnaHQiLCJsZWdhbF9uYW1lIiwibWFwIiwicHJlZml4IiwibmV4dF9pbnZvaWNlX251bWJlciIsInJlbWFpbmluZ19udW1iZXJzIiwiX2MiXSwiaWdub3JlTGlzdCI6W10sInNvdXJjZXMiOlsiU3VjdXJzYWxlc01vZGFsLmpzeCJdLCJzb3VyY2VzQ29udGVudCI6WyJpbXBvcnQgeyB1c2VDYWxsYmFjaywgdXNlRWZmZWN0LCB1c2VTdGF0ZSB9IGZyb20gJ3JlYWN0J1xuaW1wb3J0IHsgdXNlUXVlcnlDbGllbnQgfSBmcm9tICdAdGFuc3RhY2svcmVhY3QtcXVlcnknXG5pbXBvcnQge1xuICBBbGVydFRyaWFuZ2xlLFxuICBCdWlsZGluZzIsXHJcbiAgQ2FsZW5kYXJEYXlzLFxyXG4gIEVkaXQyLFxyXG4gIEZpbGVUZXh0LFxyXG4gIEhhc2gsXHJcbiAgTWFpbCxcclxuICBNYXBQaW4sXHJcbiAgUGFja2FnZSxcclxuICBQaG9uZSxcclxuICBQbHVzLFxyXG4gIFNhdmUsXHJcbiAgU3RhcixcclxuICBUcmFzaDIsXHJcbiAgWCxcclxufSBmcm9tICdsdWNpZGUtcmVhY3QnXHJcbmltcG9ydCB0b2FzdCBmcm9tICdyZWFjdC1ob3QtdG9hc3QnXG5cbmltcG9ydCB7IHVzZUF1dGhTdG9yZSB9IGZyb20gJy4uLy4uL3N0b3JlL2F1dGhTdG9yZSdcbmltcG9ydCB7IGludmFsaWRhdGVCcmFuY2hXb3Jrc3BhY2UgfSBmcm9tICcuLi8uLi9ob29rcy91c2VXb3Jrc3BhY2VRdWVyaWVzJ1xuaW1wb3J0IHsgZ2V0RW1haWxWYWxpZGF0aW9uTWVzc2FnZSB9IGZyb20gJy4uLy4uL3V0aWxzL3ZhbGlkYXRvcnMnXG5cclxuY29uc3QgQVBJX1VSTCA9IGltcG9ydC5tZXRhLmVudi5WSVRFX0FQSV9VUkwgfHwgJ2h0dHA6Ly9sb2NhbGhvc3Q6NTAwMC9hcGknXHJcblxyXG5jb25zdCBlbXB0eUZvcm0gPSB7XHJcbiAgbmFtZTogJycsXHJcbiAgY29kZTogJycsXHJcbiAgYWRkcmVzczogJycsXHJcbiAgcGhvbmU6ICcnLFxyXG4gIGVtYWlsOiAnJyxcclxuICBuY2Zfc2VyaWVzOiAnJyxcclxuICB3YXJlaG91c2U6ICcnLFxyXG4gIGlzX21haW46IGZhbHNlLFxyXG4gIGlzX2FjdGl2ZTogdHJ1ZSxcclxuICBzZXF1ZW5jZV9zdGFydF9udW1iZXI6ICcxJyxcclxuICBzZXF1ZW5jZV9jdXJyZW50X251bWJlcjogJzAnLFxyXG4gIHNlcXVlbmNlX2VuZF9udW1iZXI6ICc5OTk5OTknLFxyXG4gIHNlcXVlbmNlX2V4cGlyeV9kYXRlOiAnJyxcclxufVxyXG5cclxuY29uc3Qgc2VxdWVuY2VBbGVydFN0eWxlcyA9IHtcclxuICBvazogJ2JvcmRlci1lbWVyYWxkLTIwMCBiZy1lbWVyYWxkLTUwIHRleHQtZW1lcmFsZC03MDAnLFxyXG4gIHdhcm5pbmc6ICdib3JkZXItYW1iZXItMjAwIGJnLWFtYmVyLTUwIHRleHQtYW1iZXItNzAwJyxcclxuICBjcml0aWNhbDogJ2JvcmRlci1vcmFuZ2UtMjAwIGJnLW9yYW5nZS01MCB0ZXh0LW9yYW5nZS03MDAnLFxyXG4gIGV4aGF1c3RlZDogJ2JvcmRlci1yZWQtMjAwIGJnLXJlZC01MCB0ZXh0LXJlZC03MDAnLFxyXG4gIGV4cGlyZWQ6ICdib3JkZXItZnVjaHNpYS0yMDAgYmctZnVjaHNpYS01MCB0ZXh0LWZ1Y2hzaWEtNzAwJyxcclxufVxyXG5cclxuY29uc3QgZm9ybWF0U2VxdWVuY2VWYWx1ZSA9ICh2YWx1ZSkgPT4ge1xyXG4gIGNvbnN0IG51bWVyaWMgPSBOdW1iZXIucGFyc2VJbnQodmFsdWUsIDEwKVxyXG4gIGlmICghTnVtYmVyLmlzRmluaXRlKG51bWVyaWMpKSByZXR1cm4gJzAnXHJcbiAgcmV0dXJuIG51bWVyaWMudG9Mb2NhbGVTdHJpbmcoJ2VzLURPJylcclxufVxyXG5cclxuZXhwb3J0IGRlZmF1bHQgZnVuY3Rpb24gU3VjdXJzYWxlc01vZGFsKHsgZW1wcmVzYSwgb25DbG9zZSB9KSB7XG4gIGNvbnN0IHF1ZXJ5Q2xpZW50ID0gdXNlUXVlcnlDbGllbnQoKVxuICBjb25zdCBbc3VjdXJzYWxlcywgc2V0U3VjdXJzYWxlc10gPSB1c2VTdGF0ZShbXSlcbiAgY29uc3QgW3N0YXRzLCBzZXRTdGF0c10gPSB1c2VTdGF0ZSh7IHRvdGFsOiAwLCBhY3RpdmU6IDAsIG1haW46IDAsIHNlcXVlbmNlX2FsZXJ0czogMCB9KVxyXG4gIGNvbnN0IFtsb2FkaW5nLCBzZXRMb2FkaW5nXSA9IHVzZVN0YXRlKHRydWUpXHJcbiAgY29uc3QgW3N1Ym1pdHRpbmcsIHNldFN1Ym1pdHRpbmddID0gdXNlU3RhdGUoZmFsc2UpXHJcbiAgY29uc3QgW3Nob3dGb3JtLCBzZXRTaG93Rm9ybV0gPSB1c2VTdGF0ZShmYWxzZSlcbiAgY29uc3QgW2VkaXRpbmdTdWN1cnNhbCwgc2V0RWRpdGluZ1N1Y3Vyc2FsXSA9IHVzZVN0YXRlKG51bGwpXG4gIGNvbnN0IFtmb3JtRGF0YSwgc2V0Rm9ybURhdGFdID0gdXNlU3RhdGUoZW1wdHlGb3JtKVxuICBjb25zdCBbZm9ybUVycm9ycywgc2V0Rm9ybUVycm9yc10gPSB1c2VTdGF0ZSh7fSlcbiAgY29uc3QgeyBnZXRUb2tlbiB9ID0gdXNlQXV0aFN0b3JlKClcblxyXG4gIGNvbnN0IGZldGNoU3VjdXJzYWxlcyA9IHVzZUNhbGxiYWNrKGFzeW5jICgpID0+IHtcclxuICAgIGlmICghZW1wcmVzYT8uaWQpIHJldHVyblxyXG5cclxuICAgIHNldExvYWRpbmcodHJ1ZSlcclxuICAgIHRyeSB7XHJcbiAgICAgIGNvbnN0IHRva2VuID0gZ2V0VG9rZW4oKVxyXG4gICAgICBjb25zdCByZXNwb25zZSA9IGF3YWl0IGZldGNoKGAke0FQSV9VUkx9L2JyYW5jaGVzP2NvbXBhbnlfaWQ9JHtlbXByZXNhLmlkfWAsIHtcclxuICAgICAgICBoZWFkZXJzOiB7IEF1dGhvcml6YXRpb246IGBCZWFyZXIgJHt0b2tlbn1gIH0sXHJcbiAgICAgIH0pXHJcbiAgICAgIGlmICghcmVzcG9uc2Uub2spIHRocm93IG5ldyBFcnJvcignRXJyb3IgYWwgY2FyZ2FyIHN1Y3Vyc2FsZXMnKVxyXG5cclxuICAgICAgY29uc3QgZGF0YSA9IGF3YWl0IHJlc3BvbnNlLmpzb24oKVxyXG4gICAgICBpZiAoIWRhdGEuc3VjY2VzcykgdGhyb3cgbmV3IEVycm9yKGRhdGEuZXJyb3IgfHwgJ0Vycm9yIGFsIGNhcmdhciBzdWN1cnNhbGVzJylcclxuXHJcbiAgICAgIGNvbnN0IGFsbCA9IGRhdGEuZGF0YSB8fCBbXVxyXG4gICAgICBjb25zdCBiYWNrZW5kU3RhdHMgPSBkYXRhLnN0YXRzIHx8IHt9XHJcbiAgICAgIHNldFN1Y3Vyc2FsZXMoYWxsKVxyXG4gICAgICBzZXRTdGF0cyh7XHJcbiAgICAgICAgdG90YWw6IGJhY2tlbmRTdGF0cy50b3RhbCA/PyBhbGwubGVuZ3RoLFxyXG4gICAgICAgIGFjdGl2ZTogYmFja2VuZFN0YXRzLmFjdGl2ZSA/PyBhbGwuZmlsdGVyKChpdGVtKSA9PiBpdGVtLmlzX2FjdGl2ZSkubGVuZ3RoLFxyXG4gICAgICAgIG1haW46IGJhY2tlbmRTdGF0cy5tYWluID8/IGFsbC5maWx0ZXIoKGl0ZW0pID0+IGl0ZW0uaXNfbWFpbikubGVuZ3RoLFxyXG4gICAgICAgIHNlcXVlbmNlX2FsZXJ0czpcclxuICAgICAgICAgIGJhY2tlbmRTdGF0cy5zZXF1ZW5jZV9hbGVydHMgPz9cclxuICAgICAgICAgIGFsbC5maWx0ZXIoKGl0ZW0pID0+IFsnd2FybmluZycsICdjcml0aWNhbCcsICdleGhhdXN0ZWQnLCAnZXhwaXJlZCddLmluY2x1ZGVzKGl0ZW0uaW52b2ljZV9zZXF1ZW5jZT8uYWxlcnRfbGV2ZWwpKS5sZW5ndGgsXHJcbiAgICAgIH0pXHJcbiAgICB9IGNhdGNoIChlcnJvcikge1xyXG4gICAgICBjb25zb2xlLmVycm9yKCdFcnJvciBmZXRjaGluZyBicmFuY2hlczonLCBlcnJvcilcclxuICAgICAgdG9hc3QuZXJyb3IoZXJyb3IubWVzc2FnZSB8fCAnRXJyb3IgYWwgY2FyZ2FyIHN1Y3Vyc2FsZXMnKVxyXG4gICAgfSBmaW5hbGx5IHtcclxuICAgICAgc2V0TG9hZGluZyhmYWxzZSlcclxuICAgIH1cclxuICB9LCBbZW1wcmVzYT8uaWQsIGdldFRva2VuXSlcclxuXHJcbiAgdXNlRWZmZWN0KCgpID0+IHtcclxuICAgIHZvaWQgZmV0Y2hTdWN1cnNhbGVzKClcclxuICB9LCBbZmV0Y2hTdWN1cnNhbGVzXSlcclxuXHJcbiAgY29uc3QgcmVzZXRGb3JtID0gKCkgPT4ge1xuICAgIHNldEZvcm1EYXRhKGVtcHR5Rm9ybSlcbiAgICBzZXRGb3JtRXJyb3JzKHt9KVxuICAgIHNldEVkaXRpbmdTdWN1cnNhbChudWxsKVxuICAgIHNldFNob3dGb3JtKGZhbHNlKVxuICB9XG5cclxuICBjb25zdCBoYW5kbGVJbnB1dENoYW5nZSA9IChldmVudCkgPT4ge1xuICAgIGNvbnN0IHsgbmFtZSwgdmFsdWUsIHR5cGUsIGNoZWNrZWQgfSA9IGV2ZW50LnRhcmdldFxuICAgIHNldEZvcm1EYXRhKChjdXJyZW50KSA9PiAoe1xuICAgICAgLi4uY3VycmVudCxcbiAgICAgIFtuYW1lXTogdHlwZSA9PT0gJ2NoZWNrYm94JyA/IGNoZWNrZWQgOiB2YWx1ZSxcbiAgICB9KSlcbiAgICBpZiAobmFtZSA9PT0gJ2VtYWlsJyAmJiBmb3JtRXJyb3JzLmVtYWlsKSB7XG4gICAgICBzZXRGb3JtRXJyb3JzKChjdXJyZW50KSA9PiAoeyAuLi5jdXJyZW50LCBlbWFpbDogJycgfSkpXG4gICAgfVxuICB9XG5cclxuICBjb25zdCBoYW5kbGVFZGl0ID0gKHN1Y3Vyc2FsKSA9PiB7XHJcbiAgICBjb25zdCBzZXF1ZW5jZSA9IHN1Y3Vyc2FsLmludm9pY2Vfc2VxdWVuY2UgfHwge31cclxuICAgIHNldEVkaXRpbmdTdWN1cnNhbChzdWN1cnNhbClcclxuICAgIHNldEZvcm1EYXRhKHtcbiAgICAgIG5hbWU6IHN1Y3Vyc2FsLm5hbWUgfHwgJycsXHJcbiAgICAgIGNvZGU6IHN1Y3Vyc2FsLmNvZGUgfHwgJycsXHJcbiAgICAgIGFkZHJlc3M6IHN1Y3Vyc2FsLmFkZHJlc3MgfHwgJycsXHJcbiAgICAgIHBob25lOiBzdWN1cnNhbC5waG9uZSB8fCAnJyxcclxuICAgICAgZW1haWw6IHN1Y3Vyc2FsLmVtYWlsIHx8ICcnLFxyXG4gICAgICBuY2Zfc2VyaWVzOiBzdWN1cnNhbC5uY2Zfc2VyaWVzIHx8ICcnLFxyXG4gICAgICB3YXJlaG91c2U6IHN1Y3Vyc2FsLndhcmVob3VzZSB8fCAnJyxcclxuICAgICAgaXNfbWFpbjogQm9vbGVhbihzdWN1cnNhbC5pc19tYWluKSxcclxuICAgICAgaXNfYWN0aXZlOiBzdWN1cnNhbC5pc19hY3RpdmUgIT09IGZhbHNlLFxyXG4gICAgICBzZXF1ZW5jZV9zdGFydF9udW1iZXI6IFN0cmluZyhzZXF1ZW5jZS5zdGFydF9udW1iZXIgPz8gMSksXHJcbiAgICAgIHNlcXVlbmNlX2N1cnJlbnRfbnVtYmVyOiBTdHJpbmcoc2VxdWVuY2UuY3VycmVudF9udW1iZXIgPz8gMCksXHJcbiAgICAgIHNlcXVlbmNlX2VuZF9udW1iZXI6IFN0cmluZyhzZXF1ZW5jZS5lbmRfbnVtYmVyID8/IDk5OTk5OSksXHJcbiAgICAgIHNlcXVlbmNlX2V4cGlyeV9kYXRlOiBzZXF1ZW5jZS5leHBpcnlfZGF0ZSB8fCAnJyxcclxuICAgIH0pXG4gICAgc2V0Rm9ybUVycm9ycyh7fSlcbiAgICBzZXRTaG93Rm9ybSh0cnVlKVxuICB9XG5cclxuICBjb25zdCBoYW5kbGVEZWxldGUgPSBhc3luYyAoc3VjdXJzYWxJZCkgPT4ge1xyXG4gICAgaWYgKCFjb25maXJtKCfCv0VzdMOhcyBzZWd1cm8gZGUgZGVzYWN0aXZhciBlc3RhIHN1Y3Vyc2FsPycpKSByZXR1cm5cclxuXHJcbiAgICB0cnkge1xyXG4gICAgICBjb25zdCB0b2tlbiA9IGdldFRva2VuKClcclxuICAgICAgY29uc3QgcmVzcG9uc2UgPSBhd2FpdCBmZXRjaChgJHtBUElfVVJMfS9icmFuY2hlcy8ke3N1Y3Vyc2FsSWR9YCwge1xyXG4gICAgICAgIG1ldGhvZDogJ0RFTEVURScsXHJcbiAgICAgICAgaGVhZGVyczogeyBBdXRob3JpemF0aW9uOiBgQmVhcmVyICR7dG9rZW59YCB9LFxyXG4gICAgICB9KVxyXG4gICAgICBjb25zdCBkYXRhID0gYXdhaXQgcmVzcG9uc2UuanNvbigpXG4gICAgICBpZiAoIXJlc3BvbnNlLm9rIHx8ICFkYXRhLnN1Y2Nlc3MpIHRocm93IG5ldyBFcnJvcihkYXRhLmVycm9yIHx8ICdFcnJvciBhbCBkZXNhY3RpdmFyIHN1Y3Vyc2FsJylcbiAgICAgIHRvYXN0LnN1Y2Nlc3MoJ1N1Y3Vyc2FsIGRlc2FjdGl2YWRhJylcbiAgICAgIGF3YWl0IGZldGNoU3VjdXJzYWxlcygpXG4gICAgICBhd2FpdCBpbnZhbGlkYXRlQnJhbmNoV29ya3NwYWNlKHF1ZXJ5Q2xpZW50LCBlbXByZXNhLmlkKVxuICAgIH0gY2F0Y2ggKGVycm9yKSB7XG4gICAgICB0b2FzdC5lcnJvcihlcnJvci5tZXNzYWdlIHx8ICdFcnJvciBhbCBkZXNhY3RpdmFyIHN1Y3Vyc2FsJylcbiAgICB9XG4gIH1cclxuXHJcbiAgY29uc3QgaGFuZGxlU3VibWl0ID0gYXN5bmMgKGV2ZW50KSA9PiB7XG4gICAgZXZlbnQucHJldmVudERlZmF1bHQoKVxuICAgIGNvbnN0IGVtYWlsRXJyb3IgPSBnZXRFbWFpbFZhbGlkYXRpb25NZXNzYWdlKGZvcm1EYXRhLmVtYWlsKVxuXG4gICAgaWYgKGVtYWlsRXJyb3IpIHtcbiAgICAgIHNldEZvcm1FcnJvcnMoeyBlbWFpbDogZW1haWxFcnJvciB9KVxuICAgICAgdG9hc3QuZXJyb3IoZW1haWxFcnJvcilcbiAgICAgIHJldHVyblxuICAgIH1cblxuICAgIHNldEZvcm1FcnJvcnMoe30pXG4gICAgc2V0U3VibWl0dGluZyh0cnVlKVxuXHJcbiAgICB0cnkge1xyXG4gICAgICBjb25zdCB0b2tlbiA9IGdldFRva2VuKClcclxuICAgICAgY29uc3QgcGF5bG9hZCA9IHtcclxuICAgICAgICAuLi5mb3JtRGF0YSxcclxuICAgICAgICBjb21wYW55X2lkOiBlbXByZXNhLmlkLFxyXG4gICAgICB9XHJcblxyXG4gICAgICBjb25zdCBlbmRwb2ludCA9IGVkaXRpbmdTdWN1cnNhbFxyXG4gICAgICAgID8gYCR7QVBJX1VSTH0vYnJhbmNoZXMvJHtlZGl0aW5nU3VjdXJzYWwuaWR9YFxyXG4gICAgICAgIDogYCR7QVBJX1VSTH0vYnJhbmNoZXNgXHJcbiAgICAgIGNvbnN0IG1ldGhvZCA9IGVkaXRpbmdTdWN1cnNhbCA/ICdQVVQnIDogJ1BPU1QnXHJcblxyXG4gICAgICBjb25zdCByZXNwb25zZSA9IGF3YWl0IGZldGNoKGVuZHBvaW50LCB7XHJcbiAgICAgICAgbWV0aG9kLFxyXG4gICAgICAgIGhlYWRlcnM6IHtcclxuICAgICAgICAgIEF1dGhvcml6YXRpb246IGBCZWFyZXIgJHt0b2tlbn1gLFxyXG4gICAgICAgICAgJ0NvbnRlbnQtVHlwZSc6ICdhcHBsaWNhdGlvbi9qc29uJyxcclxuICAgICAgICB9LFxyXG4gICAgICAgIGJvZHk6IEpTT04uc3RyaW5naWZ5KHBheWxvYWQpLFxyXG4gICAgICB9KVxyXG4gICAgICBjb25zdCBkYXRhID0gYXdhaXQgcmVzcG9uc2UuanNvbigpXHJcblxyXG4gICAgICBpZiAoIXJlc3BvbnNlLm9rIHx8ICFkYXRhLnN1Y2Nlc3MpIHtcclxuICAgICAgICB0aHJvdyBuZXcgRXJyb3IoZGF0YS5lcnJvciB8fCAnRXJyb3IgYWwgZ3VhcmRhciBzdWN1cnNhbCcpXHJcbiAgICAgIH1cclxuXG4gICAgICB0b2FzdC5zdWNjZXNzKGVkaXRpbmdTdWN1cnNhbCA/ICdTdWN1cnNhbCBhY3R1YWxpemFkYScgOiAnU3VjdXJzYWwgY3JlYWRhJylcbiAgICAgIGF3YWl0IGZldGNoU3VjdXJzYWxlcygpXG4gICAgICBhd2FpdCBpbnZhbGlkYXRlQnJhbmNoV29ya3NwYWNlKHF1ZXJ5Q2xpZW50LCBlbXByZXNhLmlkKVxuICAgICAgcmVzZXRGb3JtKClcbiAgICB9IGNhdGNoIChlcnJvcikge1xuICAgICAgdG9hc3QuZXJyb3IoZXJyb3IubWVzc2FnZSB8fCAnRXJyb3IgYWwgZ3VhcmRhciBzdWN1cnNhbCcpXG4gICAgfSBmaW5hbGx5IHtcclxuICAgICAgc2V0U3VibWl0dGluZyhmYWxzZSlcclxuICAgIH1cclxuICB9XHJcblxyXG4gIGNvbnN0IHJlbmRlclNlcXVlbmNlQWxlcnQgPSAoc2VxdWVuY2UpID0+IHtcclxuICAgIGlmICghc2VxdWVuY2UpIHtcclxuICAgICAgcmV0dXJuIChcclxuICAgICAgICA8c3BhbiBjbGFzc05hbWU9XCJyb3VuZGVkLWZ1bGwgYm9yZGVyIGJvcmRlci1zZWNvbmRhcnktMzAwIGJnLXNlY29uZGFyeS01MCBweC0zIHB5LTEgdGV4dC14cyBmb250LXNlbWlib2xkIHRleHQtZGFyay1saWdodFwiPlxyXG4gICAgICAgICAgU2VjdWVuY2lhIHBlbmRpZW50ZVxyXG4gICAgICAgIDwvc3Bhbj5cclxuICAgICAgKVxyXG4gICAgfVxyXG5cclxuICAgIGNvbnN0IGFsZXJ0TGV2ZWwgPSBzZXF1ZW5jZS5hbGVydF9sZXZlbCB8fCAnb2snXHJcbiAgICBjb25zdCBsYWJlbE1hcCA9IHtcclxuICAgICAgb2s6ICdPcGVyYXRpdmEnLFxyXG4gICAgICB3YXJuaW5nOiAnUXVlZGFuIHBvY29zIG7Dum1lcm9zJyxcclxuICAgICAgY3JpdGljYWw6ICdTZWN1ZW5jaWEgY3LDrXRpY2EnLFxyXG4gICAgICBleGhhdXN0ZWQ6ICdTZWN1ZW5jaWEgYWdvdGFkYScsXHJcbiAgICAgIGV4cGlyZWQ6ICdTZWN1ZW5jaWEgdmVuY2lkYScsXHJcbiAgICB9XHJcblxyXG4gICAgcmV0dXJuIChcclxuICAgICAgPHNwYW4gY2xhc3NOYW1lPXtgcm91bmRlZC1mdWxsIGJvcmRlciBweC0zIHB5LTEgdGV4dC14cyBmb250LXNlbWlib2xkICR7c2VxdWVuY2VBbGVydFN0eWxlc1thbGVydExldmVsXSB8fCBzZXF1ZW5jZUFsZXJ0U3R5bGVzLm9rfWB9PlxyXG4gICAgICAgIHtsYWJlbE1hcFthbGVydExldmVsXX1cclxuICAgICAgPC9zcGFuPlxyXG4gICAgKVxyXG4gIH1cclxuXHJcbiAgY29uc3QgYm9keU1heEhlaWdodCA9IHNob3dGb3JtID8gJ21heC1oLVtjYWxjKDkwdmgtMTMuNXJlbSldJyA6ICdtYXgtaC1bY2FsYyg5MHZoLTE1cmVtKV0nXHJcblxyXG4gIHJldHVybiAoXHJcbiAgICA8ZGl2IGNsYXNzTmFtZT1cImZpeGVkIGluc2V0LTAgei01MCBiZy1ibGFjay81NSBwLTRcIj5cclxuICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGgtZnVsbCBpdGVtcy1jZW50ZXIganVzdGlmeS1jZW50ZXIgb3ZlcmZsb3cteS1hdXRvXCI+XHJcbiAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IHctZnVsbCBtYXgtdy01eGwgZmxleC1jb2wgb3ZlcmZsb3ctaGlkZGVuIHJvdW5kZWQtMnhsIGJnLXdoaXRlIHNoYWRvdy0yeGxcIj5cclxuICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiYmctZ3JhZGllbnQtdG8tciBmcm9tLXByaW1hcnktNTAwIHRvLXNlY29uZGFyeS01MDAgcC02IHRleHQtZGFyay1ERUZBVUxUXCI+XHJcbiAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZmxleCBpdGVtcy1zdGFydCBqdXN0aWZ5LWJldHdlZW4gZ2FwLTRcIj5cclxuICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgPGgyIGNsYXNzTmFtZT1cInRleHQtMnhsIGZvbnQtYm9sZFwiPkdlc3Rpb25hciBzdWN1cnNhbGVzPC9oMj5cclxuICAgICAgICAgICAgICAgIDxwIGNsYXNzTmFtZT1cIm10LTEgdGV4dC1zbSB0ZXh0LWRhcmstbGlnaHRcIj57ZW1wcmVzYS5sZWdhbF9uYW1lfTwvcD5cclxuICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICA8YnV0dG9uIG9uQ2xpY2s9e29uQ2xvc2V9IGNsYXNzTmFtZT1cInJvdW5kZWQtbGcgcC0yIHRyYW5zaXRpb24gaG92ZXI6Ymctd2hpdGUvMjBcIj5cclxuICAgICAgICAgICAgICAgIDxYIGNsYXNzTmFtZT1cImgtNiB3LTZcIiAvPlxyXG4gICAgICAgICAgICAgIDwvYnV0dG9uPlxyXG4gICAgICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwibXQtNiBncmlkIGdhcC00IG1kOmdyaWQtY29scy00XCI+XHJcbiAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJyb3VuZGVkLXhsIGJnLXdoaXRlLzEyIHAtNCBiYWNrZHJvcC1ibHVyLXNtXCI+XHJcbiAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJ0ZXh0LXNtIG9wYWNpdHktOTBcIj5Ub3RhbDwvcD5cclxuICAgICAgICAgICAgICAgIDxwIGNsYXNzTmFtZT1cIm10LTIgdGV4dC0zeGwgZm9udC1ib2xkXCI+e3N0YXRzLnRvdGFsfTwvcD5cclxuICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cInJvdW5kZWQteGwgYmctd2hpdGUvMTIgcC00IGJhY2tkcm9wLWJsdXItc21cIj5cclxuICAgICAgICAgICAgICAgIDxwIGNsYXNzTmFtZT1cInRleHQtc20gb3BhY2l0eS05MFwiPkFjdGl2YXM8L3A+XHJcbiAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJtdC0yIHRleHQtM3hsIGZvbnQtYm9sZFwiPntzdGF0cy5hY3RpdmV9PC9wPlxyXG4gICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwicm91bmRlZC14bCBiZy13aGl0ZS8xMiBwLTQgYmFja2Ryb3AtYmx1ci1zbVwiPlxyXG4gICAgICAgICAgICAgICAgPHAgY2xhc3NOYW1lPVwidGV4dC1zbSBvcGFjaXR5LTkwXCI+UHJpbmNpcGFsPC9wPlxyXG4gICAgICAgICAgICAgICAgPHAgY2xhc3NOYW1lPVwibXQtMiB0ZXh0LTN4bCBmb250LWJvbGRcIj57c3RhdHMubWFpbn08L3A+XHJcbiAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJyb3VuZGVkLXhsIGJnLXdoaXRlLzEyIHAtNCBiYWNrZHJvcC1ibHVyLXNtXCI+XHJcbiAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJ0ZXh0LXNtIG9wYWNpdHktOTBcIj5BbGVydGFzIGRlIG51bWVyYWNpw7NuPC9wPlxyXG4gICAgICAgICAgICAgICAgPHAgY2xhc3NOYW1lPVwibXQtMiB0ZXh0LTN4bCBmb250LWJvbGRcIj57c3RhdHMuc2VxdWVuY2VfYWxlcnRzfTwvcD5cclxuICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT17YG92ZXJmbG93LXktYXV0byBwLTYgJHtib2R5TWF4SGVpZ2h0fWB9PlxyXG4gICAgICAgICAgICB7IXNob3dGb3JtID8gKFxyXG4gICAgICAgICAgICAgIDw+XHJcbiAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cIm1iLTYgZmxleCBmbGV4LWNvbCBnYXAtMyBzbTpmbGV4LXJvdyBzbTppdGVtcy1jZW50ZXIgc206anVzdGlmeS1iZXR3ZWVuXCI+XHJcbiAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgPGgzIGNsYXNzTmFtZT1cInRleHQtbGcgZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstREVGQVVMVFwiPlN1Y3Vyc2FsZXMgKHtzdWN1cnNhbGVzLmxlbmd0aH0pPC9oMz5cclxuICAgICAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJtdC0xIHRleHQtc20gdGV4dC1kYXJrLWxpZ2h0XCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICBDYWRhIHN1Y3Vyc2FsIG1hbnRpZW5lIHN1IGFsbWFjw6luLCBwcmVmaWpvIG9wZXJhdGl2byB5IGNvbnRyb2wgZGUgbnVtZXJhY2nDs24gYXNvY2lhZG8uXHJcbiAgICAgICAgICAgICAgICAgICAgPC9wPlxyXG4gICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgPGJ1dHRvblxyXG4gICAgICAgICAgICAgICAgICAgIG9uQ2xpY2s9eygpID0+IHNldFNob3dGb3JtKHRydWUpfVxyXG4gICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT1cImlubGluZS1mbGV4IGl0ZW1zLWNlbnRlciBnYXAtMiByb3VuZGVkLWxnIGJnLXByaW1hcnktNTAwIHB4LTQgcHktMiBmb250LXNlbWlib2xkIHRleHQtZGFyay1ERUZBVUxUIHRyYW5zaXRpb24gaG92ZXI6YmctcHJpbWFyeS02MDBcIlxyXG4gICAgICAgICAgICAgICAgICA+XHJcbiAgICAgICAgICAgICAgICAgICAgPFBsdXMgY2xhc3NOYW1lPVwiaC01IHctNVwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgPHNwYW4+TnVldmEgc3VjdXJzYWw8L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgIDwvYnV0dG9uPlxyXG4gICAgICAgICAgICAgICAgPC9kaXY+XHJcblxyXG4gICAgICAgICAgICAgICAge2xvYWRpbmcgPyAoXHJcbiAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwicHktMTIgdGV4dC1jZW50ZXJcIj5cclxuICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImlubGluZS1ibG9jayBoLTggdy04IGFuaW1hdGUtc3BpbiByb3VuZGVkLWZ1bGwgYm9yZGVyLTQgYm9yZGVyLXNvbGlkIGJvcmRlci1wcmltYXJ5LTUwMCBib3JkZXItci10cmFuc3BhcmVudFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgPHAgY2xhc3NOYW1lPVwibXQtNCB0ZXh0LWRhcmstbGlnaHRcIj5DYXJnYW5kbyBzdWN1cnNhbGVzLi4uPC9wPlxyXG4gICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICkgOiBzdWN1cnNhbGVzLmxlbmd0aCA9PT0gMCA/IChcclxuICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJweS0xMiB0ZXh0LWNlbnRlclwiPlxyXG4gICAgICAgICAgICAgICAgICAgIDxCdWlsZGluZzIgY2xhc3NOYW1lPVwibXgtYXV0byBtYi00IGgtMTYgdy0xNiB0ZXh0LWRhcmstbGlnaHRcIiAvPlxyXG4gICAgICAgICAgICAgICAgICAgIDxwIGNsYXNzTmFtZT1cInRleHQtZGFyay1saWdodFwiPk5vIGhheSBzdWN1cnNhbGVzIHJlZ2lzdHJhZGFzPC9wPlxyXG4gICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICkgOiAoXHJcbiAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZ3JpZCBnYXAtNFwiPlxyXG4gICAgICAgICAgICAgICAgICAgIHtzdWN1cnNhbGVzLm1hcCgoc3VjdXJzYWwpID0+IHtcclxuICAgICAgICAgICAgICAgICAgICAgIGNvbnN0IHNlcXVlbmNlID0gc3VjdXJzYWwuaW52b2ljZV9zZXF1ZW5jZVxyXG5cclxuICAgICAgICAgICAgICAgICAgICAgIHJldHVybiAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxkaXZcclxuICAgICAgICAgICAgICAgICAgICAgICAgICBrZXk9e3N1Y3Vyc2FsLmlkfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT17YHJvdW5kZWQtMnhsIGJvcmRlci0yIHAtNSB0cmFuc2l0aW9uICR7XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICBzdWN1cnNhbC5pc19hY3RpdmVcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPyAnYm9yZGVyLXNlY29uZGFyeS0zMDAgYmctd2hpdGUgaG92ZXI6Ym9yZGVyLXByaW1hcnktNTAwJ1xyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICA6ICdib3JkZXItZ3JheS0zMDAgYmctZ3JheS01MCBvcGFjaXR5LTcwJ1xyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIH1gfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICA+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGZsZXgtY29sIGdhcC00IGxnOmZsZXgtcm93IGxnOml0ZW1zLXN0YXJ0IGxnOmp1c3RpZnktYmV0d2VlblwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4LTFcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGZsZXgtd3JhcCBpdGVtcy1jZW50ZXIgZ2FwLTJcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8aDQgY2xhc3NOYW1lPVwidGV4dC1sZyBmb250LWJvbGQgdGV4dC1kYXJrLURFRkFVTFRcIj57c3VjdXJzYWwubmFtZX08L2g0PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHtzdWN1cnNhbC5pc19tYWluID8gKFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPHNwYW4gY2xhc3NOYW1lPVwiaW5saW5lLWZsZXggaXRlbXMtY2VudGVyIGdhcC0xIHJvdW5kZWQtZnVsbCBiZy1wcmltYXJ5LTUwMCBweC0yLjUgcHktMSB0ZXh0LXhzIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLURFRkFVTFRcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPFN0YXIgY2xhc3NOYW1lPVwiaC0zIHctMyBmaWxsLWN1cnJlbnRcIiAvPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8c3Bhbj5QcmluY2lwYWw8L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgeyFzdWN1cnNhbC5pc19hY3RpdmUgPyAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8c3BhbiBjbGFzc05hbWU9XCJyb3VuZGVkLWZ1bGwgYmctcmVkLTEwMCBweC0yLjUgcHktMSB0ZXh0LXhzIGZvbnQtc2VtaWJvbGQgdGV4dC1yZWQtNzAwXCI+SW5hY3RpdmE8L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAge3JlbmRlclNlcXVlbmNlQWxlcnQoc2VxdWVuY2UpfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwibXQtNCBncmlkIGdhcC0zIHRleHQtc20gdGV4dC1kYXJrLWxpZ2h0IG1kOmdyaWQtY29scy0yIHhsOmdyaWQtY29scy0zXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAge3N1Y3Vyc2FsLmNvZGUgPyAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImZsZXggaXRlbXMtY2VudGVyIGdhcC0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxIYXNoIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPkPDs2RpZ286IDxzdHJvbmc+e3N1Y3Vyc2FsLmNvZGV9PC9zdHJvbmc+PC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAge3NlcXVlbmNlID8gKFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGl0ZW1zLWNlbnRlciBnYXAtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8RmlsZVRleHQgY2xhc3NOYW1lPVwiaC00IHctNCB0ZXh0LXByaW1hcnktNjAwXCIgLz5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPHNwYW4+UHJlZmlqbzogPHN0cm9uZz57c2VxdWVuY2UucHJlZml4fTwvc3Ryb25nPjwvc3Bhbj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICkgOiBudWxsfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHtzdWN1cnNhbC53YXJlaG91c2UgPyAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImZsZXggaXRlbXMtY2VudGVyIGdhcC0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxQYWNrYWdlIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPkFsbWFjw6luOiA8c3Ryb25nPntzdWN1cnNhbC53YXJlaG91c2V9PC9zdHJvbmc+PC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAge3NlcXVlbmNlID8gKFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGl0ZW1zLWNlbnRlciBnYXAtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8RmlsZVRleHQgY2xhc3NOYW1lPVwiaC00IHctNCB0ZXh0LXByaW1hcnktNjAwXCIgLz5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPHNwYW4+UHLDs3hpbWEgZmFjdHVyYTogPHN0cm9uZz57c2VxdWVuY2UubmV4dF9pbnZvaWNlX251bWJlcn08L3N0cm9uZz48L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICApIDogbnVsbH1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB7c2VxdWVuY2UgPyAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImZsZXggaXRlbXMtY2VudGVyIGdhcC0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxBbGVydFRyaWFuZ2xlIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPkRpc3BvbmlibGVzOiA8c3Ryb25nPntmb3JtYXRTZXF1ZW5jZVZhbHVlKHNlcXVlbmNlLnJlbWFpbmluZ19udW1iZXJzKX08L3N0cm9uZz48L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICApIDogbnVsbH1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB7c2VxdWVuY2U/LmV4cGlyeV9kYXRlID8gKFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGl0ZW1zLWNlbnRlciBnYXAtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8Q2FsZW5kYXJEYXlzIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPlZlbmNlOiA8c3Ryb25nPntzZXF1ZW5jZS5leHBpcnlfZGF0ZX08L3N0cm9uZz48L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICApIDogbnVsbH1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB7c3VjdXJzYWwubmNmX3NlcmllcyA/IChcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZmxleCBpdGVtcy1jZW50ZXIgZ2FwLTJcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPEZpbGVUZXh0IGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPlNlcmllOiA8c3Ryb25nPntzdWN1cnNhbC5uY2Zfc2VyaWVzfTwvc3Ryb25nPjwvc3Bhbj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICkgOiBudWxsfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHtzdWN1cnNhbC5waG9uZSA/IChcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZmxleCBpdGVtcy1jZW50ZXIgZ2FwLTJcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPFBob25lIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPntzdWN1cnNhbC5waG9uZX08L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICApIDogbnVsbH1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB7c3VjdXJzYWwuZW1haWwgPyAoXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImZsZXggaXRlbXMtY2VudGVyIGdhcC0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxNYWlsIGNsYXNzTmFtZT1cImgtNCB3LTQgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPntzdWN1cnNhbC5lbWFpbH08L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICApIDogbnVsbH1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB7c3VjdXJzYWwuYWRkcmVzcyA/IChcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZmxleCBpdGVtcy1jZW50ZXIgZ2FwLTIgbWQ6Y29sLXNwYW4tMiB4bDpjb2wtc3Bhbi0zXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxNYXBQaW4gY2xhc3NOYW1lPVwiaC00IHctNCB0ZXh0LXByaW1hcnktNjAwXCIgLz5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPHNwYW4+e3N1Y3Vyc2FsLmFkZHJlc3N9PC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcblxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGdhcC0yIGxnOm1sLTRcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPGJ1dHRvblxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2xpY2s9eygpID0+IGhhbmRsZUVkaXQoc3VjdXJzYWwpfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT1cInJvdW5kZWQtbGcgcC0yIHRyYW5zaXRpb24gaG92ZXI6YmctcHJpbWFyeS0xMDBcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHRpdGxlPVwiRWRpdGFyXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxFZGl0MiBjbGFzc05hbWU9XCJoLTUgdy01IHRleHQtcHJpbWFyeS02MDBcIiAvPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2J1dHRvbj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgeyFzdWN1cnNhbC5pc19tYWluID8gKFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDxidXR0b25cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2xpY2s9eygpID0+IGhhbmRsZURlbGV0ZShzdWN1cnNhbC5pZCl9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJyb3VuZGVkLWxnIHAtMiB0cmFuc2l0aW9uIGhvdmVyOmJnLXJlZC0xMDBcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgdGl0bGU9XCJEZXNhY3RpdmFyXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8VHJhc2gyIGNsYXNzTmFtZT1cImgtNSB3LTUgdGV4dC1yZWQtNjAwXCIgLz5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2J1dHRvbj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgKSA6IG51bGx9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICApXHJcbiAgICAgICAgICAgICAgICAgICAgfSl9XHJcbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgKX1cclxuICAgICAgICAgICAgICA8Lz5cclxuICAgICAgICAgICAgKSA6IChcclxuICAgICAgICAgICAgICA8PlxyXG4gICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJtYi02IGZsZXggaXRlbXMtY2VudGVyIGp1c3RpZnktYmV0d2VlbiBnYXAtM1wiPlxyXG4gICAgICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgIDxoMyBjbGFzc05hbWU9XCJ0ZXh0LWxnIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLURFRkFVTFRcIj5cclxuICAgICAgICAgICAgICAgICAgICAgIHtlZGl0aW5nU3VjdXJzYWwgPyAnRWRpdGFyIHN1Y3Vyc2FsJyA6ICdOdWV2YSBzdWN1cnNhbCd9XHJcbiAgICAgICAgICAgICAgICAgICAgPC9oMz5cclxuICAgICAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJtdC0xIHRleHQtc20gdGV4dC1kYXJrLWxpZ2h0XCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICBEZWZpbmUgZGF0b3Mgb3BlcmF0aXZvcywgYWxtYWPDqW4geSBsw61taXRlcyBkZSBudW1lcmFjacOzbiBkZXNkZSB1bmEgc29sYSB2aXN0YS5cclxuICAgICAgICAgICAgICAgICAgICA8L3A+XHJcbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICA8YnV0dG9uIG9uQ2xpY2s9e3Jlc2V0Rm9ybX0gY2xhc3NOYW1lPVwidGV4dC1kYXJrLWxpZ2h0IHRyYW5zaXRpb24gaG92ZXI6dGV4dC1kYXJrLURFRkFVTFRcIj5cclxuICAgICAgICAgICAgICAgICAgICA8WCBjbGFzc05hbWU9XCJoLTYgdy02XCIgLz5cclxuICAgICAgICAgICAgICAgICAgPC9idXR0b24+XHJcbiAgICAgICAgICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgICAgICAgICA8Zm9ybSBvblN1Ym1pdD17aGFuZGxlU3VibWl0fSBjbGFzc05hbWU9XCJzcGFjZS15LTZcIj5cclxuICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJncmlkIGdhcC00IG1kOmdyaWQtY29scy0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgPGRpdj5cclxuICAgICAgICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzc05hbWU9XCJtYi0yIGJsb2NrIHRleHQtc20gZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstbGlnaHRcIj5cclxuICAgICAgICAgICAgICAgICAgICAgICAgTm9tYnJlIDxzcGFuIGNsYXNzTmFtZT1cInRleHQtcmVkLTUwMFwiPio8L3NwYW4+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8L2xhYmVsPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJ0ZXh0XCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cIm5hbWVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICB2YWx1ZT17Zm9ybURhdGEubmFtZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgb25DaGFuZ2U9e2hhbmRsZUlucHV0Q2hhbmdlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJ3LWZ1bGwgcm91bmRlZC1sZyBib3JkZXItMiBib3JkZXItc2Vjb25kYXJ5LTMwMCBweC00IHB5LTMgZm9jdXM6Ym9yZGVyLXByaW1hcnktNTAwIGZvY3VzOm91dGxpbmUtbm9uZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHJlcXVpcmVkXHJcbiAgICAgICAgICAgICAgICAgICAgICAvPlxyXG4gICAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+Q8OzZGlnbzwvbGFiZWw+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8aW5wdXRcclxuICAgICAgICAgICAgICAgICAgICAgICAgdHlwZT1cInRleHRcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICBuYW1lPVwiY29kZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS5jb2RlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBvbkNoYW5nZT17aGFuZGxlSW5wdXRDaGFuZ2V9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHBsYWNlaG9sZGVyPVwiRWo6IFNVQzAxXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPVwidy1mdWxsIHJvdW5kZWQtbGcgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgcHgtNCBweS0zIGZvY3VzOmJvcmRlci1wcmltYXJ5LTUwMCBmb2N1czpvdXRsaW5lLW5vbmVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgLz5cclxuICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcblxyXG4gICAgICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzc05hbWU9XCJtYi0yIGJsb2NrIHRleHQtc20gZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstbGlnaHRcIj5EaXJlY2Npw7NuPC9sYWJlbD5cclxuICAgICAgICAgICAgICAgICAgICA8dGV4dGFyZWFcclxuICAgICAgICAgICAgICAgICAgICAgIG5hbWU9XCJhZGRyZXNzXCJcclxuICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS5hZGRyZXNzfVxyXG4gICAgICAgICAgICAgICAgICAgICAgb25DaGFuZ2U9e2hhbmRsZUlucHV0Q2hhbmdlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgcm93cz17M31cclxuICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT1cInctZnVsbCByb3VuZGVkLWxnIGJvcmRlci0yIGJvcmRlci1zZWNvbmRhcnktMzAwIHB4LTQgcHktMyBmb2N1czpib3JkZXItcHJpbWFyeS01MDAgZm9jdXM6b3V0bGluZS1ub25lXCJcclxuICAgICAgICAgICAgICAgICAgICAvPlxyXG4gICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuXHJcbiAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZ3JpZCBnYXAtNCBtZDpncmlkLWNvbHMtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+VGVsw6lmb25vPC9sYWJlbD5cclxuICAgICAgICAgICAgICAgICAgICAgIDxpbnB1dFxyXG4gICAgICAgICAgICAgICAgICAgICAgICB0eXBlPVwidGVsXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cInBob25lXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgdmFsdWU9e2Zvcm1EYXRhLnBob25lfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBvbkNoYW5nZT17aGFuZGxlSW5wdXRDaGFuZ2V9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHBsYWNlaG9sZGVyPVwiODA5LTU1NS0xMjM0XCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPVwidy1mdWxsIHJvdW5kZWQtbGcgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgcHgtNCBweS0zIGZvY3VzOmJvcmRlci1wcmltYXJ5LTUwMCBmb2N1czpvdXRsaW5lLW5vbmVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgLz5cclxuICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgPGxhYmVsIGNsYXNzTmFtZT1cIm1iLTIgYmxvY2sgdGV4dC1zbSBmb250LXNlbWlib2xkIHRleHQtZGFyay1saWdodFwiPkVtYWlsPC9sYWJlbD5cclxuICAgICAgICAgICAgICAgICAgICAgIDxpbnB1dFxuICAgICAgICAgICAgICAgICAgICAgICAgdHlwZT1cInRleHRcIlxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cImVtYWlsXCJcbiAgICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS5lbWFpbH1cbiAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2hhbmdlPXtoYW5kbGVJbnB1dENoYW5nZX1cbiAgICAgICAgICAgICAgICAgICAgICAgIGlucHV0TW9kZT1cImVtYWlsXCJcbiAgICAgICAgICAgICAgICAgICAgICAgIGF1dG9DYXBpdGFsaXplPVwibm9uZVwiXG4gICAgICAgICAgICAgICAgICAgICAgICBhdXRvQ29ycmVjdD1cIm9mZlwiXG4gICAgICAgICAgICAgICAgICAgICAgICBhdXRvQ29tcGxldGU9XCJlbWFpbFwiXG4gICAgICAgICAgICAgICAgICAgICAgICBzcGVsbENoZWNrPXtmYWxzZX1cbiAgICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT17YHctZnVsbCByb3VuZGVkLWxnIGJvcmRlci0yIHB4LTQgcHktMyBmb2N1czpib3JkZXItcHJpbWFyeS01MDAgZm9jdXM6b3V0bGluZS1ub25lICR7Zm9ybUVycm9ycy5lbWFpbCA/ICdib3JkZXItcmVkLTUwMCcgOiAnYm9yZGVyLXNlY29uZGFyeS0zMDAnfWB9XG4gICAgICAgICAgICAgICAgICAgICAgLz5cbiAgICAgICAgICAgICAgICAgICAgICB7Zm9ybUVycm9ycy5lbWFpbCA/IDxwIGNsYXNzTmFtZT1cIm10LTEgdGV4dC1zbSBmb250LXNlbWlib2xkIHRleHQtcmVkLTYwMFwiPntmb3JtRXJyb3JzLmVtYWlsfTwvcD4gOiBudWxsfVxuICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxuXHJcbiAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwiZ3JpZCBnYXAtNCBtZDpncmlkLWNvbHMtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+U2VyaWUgLyBwcmVmaWpvIHZpc2libGU8L2xhYmVsPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJ0ZXh0XCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cIm5jZl9zZXJpZXNcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICB2YWx1ZT17Zm9ybURhdGEubmNmX3Nlcmllc31cclxuICAgICAgICAgICAgICAgICAgICAgICAgb25DaGFuZ2U9e2hhbmRsZUlucHV0Q2hhbmdlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBwbGFjZWhvbGRlcj1cIkVqOiBCMDFcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJ3LWZ1bGwgcm91bmRlZC1sZyBib3JkZXItMiBib3JkZXItc2Vjb25kYXJ5LTMwMCBweC00IHB5LTMgZm9jdXM6Ym9yZGVyLXByaW1hcnktNTAwIGZvY3VzOm91dGxpbmUtbm9uZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAvPlxyXG4gICAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+QWxtYWPDqW48L2xhYmVsPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJ0ZXh0XCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cIndhcmVob3VzZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS53YXJlaG91c2V9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2hhbmdlPXtoYW5kbGVJbnB1dENoYW5nZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgcGxhY2Vob2xkZXI9XCJFajogQUxNLVBSSU5DSVBBTFwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIGNsYXNzTmFtZT1cInctZnVsbCByb3VuZGVkLWxnIGJvcmRlci0yIGJvcmRlci1zZWNvbmRhcnktMzAwIHB4LTQgcHktMyBmb2N1czpib3JkZXItcHJpbWFyeS01MDAgZm9jdXM6b3V0bGluZS1ub25lXCJcclxuICAgICAgICAgICAgICAgICAgICAgIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG5cclxuICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJyb3VuZGVkLTJ4bCBib3JkZXIgYm9yZGVyLXByaW1hcnktNTAwLzIwIGJnLXByaW1hcnktNTAvNzAgcC01XCI+XHJcbiAgICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGl0ZW1zLXN0YXJ0IGdhcC0zXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8RmlsZVRleHQgY2xhc3NOYW1lPVwibXQtMC41IGgtNSB3LTUgdGV4dC1wcmltYXJ5LTYwMFwiIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8ZGl2IGNsYXNzTmFtZT1cImZsZXgtMVwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgICA8cCBjbGFzc05hbWU9XCJ0ZXh0LXhzIGZvbnQtYmxhY2sgdXBwZXJjYXNlIHRyYWNraW5nLVswLjE2ZW1dIHRleHQtcHJpbWFyeS03MDBcIj5OdW1lcmFjacOzbiBvcGVyYXRpdmE8L3A+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxwIGNsYXNzTmFtZT1cIm10LTIgdGV4dC1zbSBsZWFkaW5nLTYgdGV4dC1kYXJrLWxpZ2h0XCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgQmlsbGlmeSB1c2EgZXN0YSBzZWN1ZW5jaWEgcGFyYSBnZW5lcmFyIGxvcyBuw7ptZXJvcyBkZSBmYWN0dXJhIGRlIGxhIHN1Y3Vyc2FsLiBFbCBwcmVmaWpvIHNlIHRvbWEgZGUgbGEgc2VyaWUgbyBkZWwgY8OzZGlnby5cclxuICAgICAgICAgICAgICAgICAgICAgICAgPC9wPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcblxyXG4gICAgICAgICAgICAgICAgICAgIDxkaXYgY2xhc3NOYW1lPVwibXQtNCBncmlkIGdhcC00IG1kOmdyaWQtY29scy0yIHhsOmdyaWQtY29scy00XCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+TsO6bWVybyBpbmljaWFsPC9sYWJlbD5cclxuICAgICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgdHlwZT1cIm51bWJlclwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgbWluPVwiMVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cInNlcXVlbmNlX3N0YXJ0X251bWJlclwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgdmFsdWU9e2Zvcm1EYXRhLnNlcXVlbmNlX3N0YXJ0X251bWJlcn1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICBvbkNoYW5nZT17aGFuZGxlSW5wdXRDaGFuZ2V9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPVwidy1mdWxsIHJvdW5kZWQtbGcgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgcHgtNCBweS0zIGZvY3VzOmJvcmRlci1wcmltYXJ5LTUwMCBmb2N1czpvdXRsaW5lLW5vbmVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAvPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8ZGl2PlxyXG4gICAgICAgICAgICAgICAgICAgICAgICA8bGFiZWwgY2xhc3NOYW1lPVwibWItMiBibG9jayB0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+w5psdGltbyB1c2FkbzwvbGFiZWw+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxpbnB1dFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJudW1iZXJcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIG1pbj1cIjBcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIG5hbWU9XCJzZXF1ZW5jZV9jdXJyZW50X251bWJlclwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgdmFsdWU9e2Zvcm1EYXRhLnNlcXVlbmNlX2N1cnJlbnRfbnVtYmVyfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2hhbmdlPXtoYW5kbGVJbnB1dENoYW5nZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJ3LWZ1bGwgcm91bmRlZC1sZyBib3JkZXItMiBib3JkZXItc2Vjb25kYXJ5LTMwMCBweC00IHB5LTMgZm9jdXM6Ym9yZGVyLXByaW1hcnktNTAwIGZvY3VzOm91dGxpbmUtbm9uZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzc05hbWU9XCJtYi0yIGJsb2NrIHRleHQtc20gZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstbGlnaHRcIj5Mw61taXRlIGZpbmFsPC9sYWJlbD5cclxuICAgICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgdHlwZT1cIm51bWJlclwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgbWluPVwiMVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cInNlcXVlbmNlX2VuZF9udW1iZXJcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS5zZXF1ZW5jZV9lbmRfbnVtYmVyfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIG9uQ2hhbmdlPXtoYW5kbGVJbnB1dENoYW5nZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJ3LWZ1bGwgcm91bmRlZC1sZyBib3JkZXItMiBib3JkZXItc2Vjb25kYXJ5LTMwMCBweC00IHB5LTMgZm9jdXM6Ym9yZGVyLXByaW1hcnktNTAwIGZvY3VzOm91dGxpbmUtbm9uZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgICAgICAgIDxkaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzc05hbWU9XCJtYi0yIGJsb2NrIHRleHQtc20gZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstbGlnaHRcIj5WZW5jaW1pZW50bzwvbGFiZWw+XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIDxpbnB1dFxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJkYXRlXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgICBuYW1lPVwic2VxdWVuY2VfZXhwaXJ5X2RhdGVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAgIHZhbHVlPXtmb3JtRGF0YS5zZXF1ZW5jZV9leHBpcnlfZGF0ZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgICBvbkNoYW5nZT17aGFuZGxlSW5wdXRDaGFuZ2V9XHJcbiAgICAgICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPVwidy1mdWxsIHJvdW5kZWQtbGcgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgcHgtNCBweS0zIGZvY3VzOmJvcmRlci1wcmltYXJ5LTUwMCBmb2N1czpvdXRsaW5lLW5vbmVcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgICAvPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgICAgPC9kaXY+XHJcbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG5cclxuICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGZsZXgtd3JhcCBnYXAtNlwiPlxyXG4gICAgICAgICAgICAgICAgICAgIDxsYWJlbCBjbGFzc05hbWU9XCJmbGV4IGN1cnNvci1wb2ludGVyIGl0ZW1zLWNlbnRlciBnYXAtMlwiPlxyXG4gICAgICAgICAgICAgICAgICAgICAgPGlucHV0XHJcbiAgICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJjaGVja2JveFwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIG5hbWU9XCJpc19tYWluXCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgY2hlY2tlZD17Zm9ybURhdGEuaXNfbWFpbn1cclxuICAgICAgICAgICAgICAgICAgICAgICAgb25DaGFuZ2U9e2hhbmRsZUlucHV0Q2hhbmdlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJoLTUgdy01IHJvdW5kZWQgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgdGV4dC1wcmltYXJ5LTUwMCBmb2N1czpyaW5nLXByaW1hcnktNTAwXCJcclxuICAgICAgICAgICAgICAgICAgICAgIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8c3BhbiBjbGFzc05hbWU9XCJ0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+U3VjdXJzYWwgcHJpbmNpcGFsPC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgIDwvbGFiZWw+XHJcbiAgICAgICAgICAgICAgICAgICAgPGxhYmVsIGNsYXNzTmFtZT1cImZsZXggY3Vyc29yLXBvaW50ZXIgaXRlbXMtY2VudGVyIGdhcC0yXCI+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8aW5wdXRcclxuICAgICAgICAgICAgICAgICAgICAgICAgdHlwZT1cImNoZWNrYm94XCJcclxuICAgICAgICAgICAgICAgICAgICAgICAgbmFtZT1cImlzX2FjdGl2ZVwiXHJcbiAgICAgICAgICAgICAgICAgICAgICAgIGNoZWNrZWQ9e2Zvcm1EYXRhLmlzX2FjdGl2ZX1cclxuICAgICAgICAgICAgICAgICAgICAgICAgb25DaGFuZ2U9e2hhbmRsZUlucHV0Q2hhbmdlfVxyXG4gICAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJoLTUgdy01IHJvdW5kZWQgYm9yZGVyLTIgYm9yZGVyLXNlY29uZGFyeS0zMDAgdGV4dC1wcmltYXJ5LTUwMCBmb2N1czpyaW5nLXByaW1hcnktNTAwXCJcclxuICAgICAgICAgICAgICAgICAgICAgIC8+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8c3BhbiBjbGFzc05hbWU9XCJ0ZXh0LXNtIGZvbnQtc2VtaWJvbGQgdGV4dC1kYXJrLWxpZ2h0XCI+QWN0aXZhPC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgIDwvbGFiZWw+XHJcbiAgICAgICAgICAgICAgICAgIDwvZGl2PlxyXG5cclxuICAgICAgICAgICAgICAgICAgPGRpdiBjbGFzc05hbWU9XCJmbGV4IGp1c3RpZnktZW5kIGdhcC00IGJvcmRlci10LTIgYm9yZGVyLXNlY29uZGFyeS0yMDAgcHQtNFwiPlxyXG4gICAgICAgICAgICAgICAgICAgIDxidXR0b25cclxuICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJidXR0b25cIlxyXG4gICAgICAgICAgICAgICAgICAgICAgb25DbGljaz17cmVzZXRGb3JtfVxyXG4gICAgICAgICAgICAgICAgICAgICAgY2xhc3NOYW1lPVwicm91bmRlZC1sZyBib3JkZXItMiBib3JkZXItc2Vjb25kYXJ5LTMwMCBweC02IHB5LTMgZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstbGlnaHQgdHJhbnNpdGlvbiBob3ZlcjpiZy1zZWNvbmRhcnktMTAwXCJcclxuICAgICAgICAgICAgICAgICAgICA+XHJcbiAgICAgICAgICAgICAgICAgICAgICBDYW5jZWxhclxyXG4gICAgICAgICAgICAgICAgICAgIDwvYnV0dG9uPlxyXG4gICAgICAgICAgICAgICAgICAgIDxidXR0b25cclxuICAgICAgICAgICAgICAgICAgICAgIHR5cGU9XCJzdWJtaXRcIlxyXG4gICAgICAgICAgICAgICAgICAgICAgZGlzYWJsZWQ9e3N1Ym1pdHRpbmd9XHJcbiAgICAgICAgICAgICAgICAgICAgICBjbGFzc05hbWU9XCJpbmxpbmUtZmxleCBpdGVtcy1jZW50ZXIgZ2FwLTIgcm91bmRlZC1sZyBiZy1wcmltYXJ5LTUwMCBweC02IHB5LTMgZm9udC1zZW1pYm9sZCB0ZXh0LWRhcmstREVGQVVMVCB0cmFuc2l0aW9uIGhvdmVyOmJnLXByaW1hcnktNjAwIGRpc2FibGVkOmN1cnNvci1ub3QtYWxsb3dlZCBkaXNhYmxlZDpvcGFjaXR5LTYwXCJcclxuICAgICAgICAgICAgICAgICAgICA+XHJcbiAgICAgICAgICAgICAgICAgICAgICA8U2F2ZSBjbGFzc05hbWU9XCJoLTUgdy01XCIgLz5cclxuICAgICAgICAgICAgICAgICAgICAgIDxzcGFuPntzdWJtaXR0aW5nID8gJ0d1YXJkYW5kby4uLicgOiBlZGl0aW5nU3VjdXJzYWwgPyAnQWN0dWFsaXphcicgOiAnR3VhcmRhciBzdWN1cnNhbCd9PC9zcGFuPlxyXG4gICAgICAgICAgICAgICAgICAgIDwvYnV0dG9uPlxyXG4gICAgICAgICAgICAgICAgICA8L2Rpdj5cclxuICAgICAgICAgICAgICAgIDwvZm9ybT5cclxuICAgICAgICAgICAgICA8Lz5cclxuICAgICAgICAgICAgKX1cclxuICAgICAgICAgIDwvZGl2PlxyXG4gICAgICAgIDwvZGl2PlxyXG4gICAgICA8L2Rpdj5cclxuICAgIDwvZGl2PlxyXG4gIClcclxufVxyXG4iXSwiZmlsZSI6IkM6L1VzZXJzL1BDL0Rlc2t0b3AvYWxsLzVUTy9UQUxMRVIvcHJveWVjdG9zL2JpbGxpZnkvYmlsbGlmeS9mcm9udGVuZC9zcmMvY29tcG9uZW50cy9lbXByZXNhcy9TdWN1cnNhbGVzTW9kYWwuanN4In0=

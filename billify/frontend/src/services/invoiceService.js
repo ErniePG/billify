@@ -1,10 +1,10 @@
+import { API_URL } from '../config/api'
+
 /**
  * Servicio de Facturas (Invoice Service)
  * Centraliza todas las llamadas a la API de facturas.
  * Usa los nuevos endpoints migrados: /invoices, /branches, /customers, /products.
  */
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 /** Obtiene el token de autenticación del localStorage */
 const getHeaders = () => ({

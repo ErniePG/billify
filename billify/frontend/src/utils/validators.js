@@ -5,6 +5,7 @@
 
 export const EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 export const EMAIL_VALIDATION_MESSAGE = 'Ingresa un correo valido. No uses espacios, tildes ni caracteres como la n con tilde.'
+export const MAX_MONEY_VALUE = 9999999999.99
 
 export const getEmailValidationMessage = (email, { required = false } = {}) => {
   const normalizedEmail = String(email ?? '').trim()
@@ -81,7 +82,41 @@ export const isValidPhoneRD = (phone) => {
 
 export const isValidPrice = (price) => {
   const val = parseFloat(price)
-  return !isNaN(val) && val >= 0
+  return !isNaN(val) && val >= 0 && val <= MAX_MONEY_VALUE
+}
+
+export const getMoneyValidationMessage = (
+  value,
+  {
+    label = 'El monto',
+    required = false,
+    allowEmpty = !required,
+  } = {}
+) => {
+  const normalizedValue = String(value ?? '').trim()
+
+  if (!normalizedValue) {
+    if (allowEmpty) return null
+    return `${label} es obligatorio`
+  }
+
+  const numericValue = Number.parseFloat(normalizedValue)
+  if (!Number.isFinite(numericValue)) {
+    return `${label} debe ser un numero valido`
+  }
+
+  if (numericValue < 0) {
+    return `${label} no puede ser negativo`
+  }
+
+  if (numericValue > MAX_MONEY_VALUE) {
+    return `${label} es demasiado alto. El maximo permitido es ${MAX_MONEY_VALUE.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}.`
+  }
+
+  return null
 }
 
 export const isValidQuantity = (quantity) => {
@@ -168,8 +203,13 @@ export const validateProductForm = (data) => {
     errors.name = 'Product name must have at least 2 characters'
   }
 
-  if (!isValidPrice(data.price)) {
-    errors.price = 'Invalid price (must be 0 or greater)'
+  const priceError = getMoneyValidationMessage(data.price, {
+    label: 'El precio',
+    required: true,
+    allowEmpty: false,
+  })
+  if (priceError) {
+    errors.price = priceError
   }
 
   if (!['producto', 'servicio'].includes(data.type)) {

@@ -19,11 +19,11 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
+import { API_URL } from '../../config/api'
 import { useAuthStore } from '../../store/authStore'
 import { invalidateBranchWorkspace } from '../../hooks/useWorkspaceQueries'
+import { formatDominicanPhone, formatPositiveInteger } from '../../utils/inputFormatters'
 import { getEmailValidationMessage } from '../../utils/validators'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 const emptyForm = {
   name: '',
@@ -113,9 +113,19 @@ export default function SucursalesModal({ empresa, onClose }) {
 
   const handleInputChange = (event) => {
     const { name, value, type, checked } = event.target
+    let nextValue = type === 'checkbox' ? checked : value
+
+    if (name === 'phone') {
+      nextValue = formatDominicanPhone(value)
+    }
+
+    if (['sequence_start_number', 'sequence_current_number', 'sequence_end_number'].includes(name)) {
+      nextValue = formatPositiveInteger(value, 9)
+    }
+
     setFormData((current) => ({
       ...current,
-      [name]: type === 'checkbox' ? checked : value,
+      [name]: nextValue,
     }))
     if (name === 'email' && formErrors.email) {
       setFormErrors((current) => ({ ...current, email: '' }))
@@ -486,6 +496,8 @@ export default function SucursalesModal({ empresa, onClose }) {
                         name="phone"
                         value={formData.phone}
                         onChange={handleInputChange}
+                        inputMode="numeric"
+                        maxLength={12}
                         placeholder="809-555-1234"
                         className="w-full rounded-lg border-2 border-secondary-300 px-4 py-3 focus:border-primary-500 focus:outline-none"
                       />
@@ -548,8 +560,9 @@ export default function SucursalesModal({ empresa, onClose }) {
                       <div>
                         <label className="mb-2 block text-sm font-semibold text-dark-light">Número inicial</label>
                         <input
-                          type="number"
-                          min="1"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={9}
                           name="sequence_start_number"
                           value={formData.sequence_start_number}
                           onChange={handleInputChange}
@@ -559,8 +572,9 @@ export default function SucursalesModal({ empresa, onClose }) {
                       <div>
                         <label className="mb-2 block text-sm font-semibold text-dark-light">Último usado</label>
                         <input
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={9}
                           name="sequence_current_number"
                           value={formData.sequence_current_number}
                           onChange={handleInputChange}
@@ -570,8 +584,9 @@ export default function SucursalesModal({ empresa, onClose }) {
                       <div>
                         <label className="mb-2 block text-sm font-semibold text-dark-light">Límite final</label>
                         <input
-                          type="number"
-                          min="1"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={9}
                           name="sequence_end_number"
                           value={formData.sequence_end_number}
                           onChange={handleInputChange}

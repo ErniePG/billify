@@ -7,14 +7,8 @@ import toast from 'react-hot-toast'
 
 import { empresasApi } from '../../hooks/useApi'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
+import { formatDominicanPhone, formatRNC } from '../../utils/inputFormatters'
 import { EMAIL_VALIDATION_MESSAGE, isValidEmail } from '../../utils/validators'
-
-const formatRNC = (value) => {
-  const cleaned = value.replace(/\D/g, '')
-  if (cleaned.length <= 3) return cleaned
-  if (cleaned.length <= 8) return `${cleaned.slice(0, 3)}-${cleaned.slice(3)}`
-  return `${cleaned.slice(0, 3)}-${cleaned.slice(3, 8)}-${cleaned.slice(8, 9)}`
-}
 
 const empresaSchema = z.object({
   rnc: z.string()
@@ -118,6 +112,13 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
     }
   }
 
+  const handlePhoneChange = (event) => {
+    setValue('phone', formatDominicanPhone(event.target.value), {
+      shouldDirty: true,
+      shouldValidate: true,
+    })
+  }
+
   const onSubmit = async (data) => {
     setIsLoading(true)
     try {
@@ -219,13 +220,14 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
             <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">
               RNC * {!isEditing && <span className="text-xs font-normal text-dark-light">(Formato: 000-00000-0)</span>}
             </label>
-            <input
-              type="text"
-              {...register('rnc')}
-              className={`w-full rounded-xl border-2 px-4 py-3 font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 ${errors.rnc ? 'border-red-500' : 'border-secondary-300'} ${isEditing ? 'cursor-not-allowed bg-secondary-100' : ''}`}
-              placeholder="131-12345-6"
-              maxLength={11}
-              disabled={isEditing || blockInteraction}
+              <input
+                type="text"
+                {...register('rnc')}
+                inputMode="numeric"
+                className={`w-full rounded-xl border-2 px-4 py-3 font-semibold focus:outline-none focus:ring-2 focus:ring-primary-500 ${errors.rnc ? 'border-red-500' : 'border-secondary-300'} ${isEditing ? 'cursor-not-allowed bg-secondary-100' : ''}`}
+                placeholder="131-12345-6"
+                maxLength={11}
+                disabled={isEditing || blockInteraction}
             />
             {isEditing && <p className="mt-1 text-xs text-dark-light">El RNC no se puede modificar</p>}
             {errors.rnc && <p className="mt-1 text-sm font-semibold text-red-600">{errors.rnc.message}</p>}
@@ -285,6 +287,9 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
               <input
                 type="tel"
                 {...register('phone')}
+                inputMode="numeric"
+                maxLength={12}
+                onChange={handlePhoneChange}
                 disabled={blockInteraction}
                 className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 placeholder="809-555-1234"

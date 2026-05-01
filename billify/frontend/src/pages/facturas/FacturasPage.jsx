@@ -20,6 +20,7 @@ import {
 import toast from 'react-hot-toast'
 
 import FacturaModal from '../../components/facturas/FacturaModal'
+import { API_URL } from '../../config/api'
 import { useCompanyScope } from '../../hooks/useCompanyScope'
 import EmptyState from '../../components/ui/EmptyState'
 import MetricCard from '../../components/ui/MetricCard'
@@ -35,7 +36,6 @@ import {
 import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
 import { formatCurrency, formatDate, formatInvoiceStatus, getStatusBadgeClass } from '../../utils/formatters'
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 const EMPTY_FACTURAS = []
 const EMPTY_SUCURSALES = []
 const EMPTY_FACTURAS_STATS = {}

@@ -11,7 +11,9 @@ import { productosApi } from '../../hooks/useApi'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { invalidateProductWorkspace, useProductsWorkspaceQuery } from '../../hooks/useWorkspaceQueries'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
+import { sanitizeApiErrorMessage } from '../../utils/apiErrors'
 import { formatBranchName, formatCurrency } from '../../utils/formatters'
+import { getMoneyValidationMessage, MAX_MONEY_VALUE } from '../../utils/validators'
 
 const EMPTY_PRODUCTS = []
 const EMPTY_CATEGORIES = []
@@ -148,6 +150,26 @@ export default function ProductosPage() {
       return
     }
 
+    const priceError = getMoneyValidationMessage(formData.price, {
+      label: 'El precio',
+      required: true,
+      allowEmpty: false,
+    })
+    if (priceError) {
+      toast.error(priceError)
+      return
+    }
+
+    const costError = getMoneyValidationMessage(formData.cost, {
+      label: 'El costo',
+      required: false,
+      allowEmpty: true,
+    })
+    if (costError) {
+      toast.error(costError)
+      return
+    }
+
     setSubmittingProduct(true)
     try {
       const body = {
@@ -164,7 +186,7 @@ export default function ProductosPage() {
         await invalidateProductWorkspace(queryClient, empresaSeleccionada)
       } else throw new Error(result.error)
     } catch (error) {
-      toast.error(error.message || 'Error al guardar producto')
+      toast.error(sanitizeApiErrorMessage(error.message) || 'Error al guardar producto')
     } finally {
       setSubmittingProduct(false)
     }
@@ -569,17 +591,20 @@ export default function ProductosPage() {
                   <label className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</label>
                   {/* price en lugar de precio */}
                   <input type="number" name="price" value={formData.price} onChange={onChange}
-                    step="0.01" min="0" required
+                    step="0.01" min="0" max={MAX_MONEY_VALUE} required
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
                 <div>
                   <label className="block text-sm font-semibold text-dark-light mb-2">Costo ({currency})</label>
                   {/* cost en lugar de costo */}
                   <input type="number" name="cost" value={formData.cost} onChange={onChange}
-                    step="0.01" min="0"
+                    step="0.01" min="0" max={MAX_MONEY_VALUE}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
               </div>
+              <p className="text-xs text-dark-light">
+                Monto maximo permitido por producto: {formatCurrency(MAX_MONEY_VALUE, currency)}.
+              </p>
 
               {/* ITBIS — has_tax en lugar de itbis, tax_rate en lugar de tasa_itbis */}
               <div className="flex items-center space-x-4">

@@ -6,29 +6,8 @@ import { clientesApi } from '../../hooks/useApi'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { COMPANY_CURRENCY_OPTIONS } from '../../utils/companySettings'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
+import { formatCedula, formatDominicanPhone, formatRNC } from '../../utils/inputFormatters'
 import { getEmailValidationMessage } from '../../utils/validators'
-
-const formatCedula = (value) => {
-  const numbers = value.replace(/\D/g, '').slice(0, 11)
-  if (numbers.length <= 3) return numbers
-  if (numbers.length <= 10) return `${numbers.slice(0, 3)}-${numbers.slice(3)}`
-  return `${numbers.slice(0, 3)}-${numbers.slice(3, 10)}-${numbers.slice(10)}`
-}
-
-const formatRNC = (value) => {
-  const numbers = value.replace(/\D/g, '')
-  const limited = numbers.slice(0, 11)
-  if (limited.length <= 3) return limited
-  if (limited.length <= 8) return `${limited.slice(0, 3)}-${limited.slice(3)}`
-  return `${limited.slice(0, 3)}-${limited.slice(3, 8)}-${limited.slice(8)}`
-}
-
-const formatTelefono = (value) => {
-  const numbers = value.replace(/\D/g, '').slice(0, 10)
-  if (numbers.length <= 3) return numbers
-  if (numbers.length <= 6) return `${numbers.slice(0, 3)}-${numbers.slice(3)}`
-  return `${numbers.slice(0, 3)}-${numbers.slice(3, 6)}-${numbers.slice(6)}`
-}
 
 const normalizeIdNumber = (value, tipo) => {
   const normalized = String(value ?? '').trim()
@@ -132,7 +111,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
       if (formData.id_type === 'cedula') newValue = formatCedula(value)
       else if (formData.id_type === 'rnc') newValue = formatRNC(value)
     } else if (name === 'phone' || name === 'celular') {
-      newValue = formatTelefono(value)
+      newValue = formatDominicanPhone(value)
     }
 
     setFormData((prev) => ({ ...prev, [name]: newValue }))
@@ -310,6 +289,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                   name="id_number"
                   value={formData.id_number}
                   onChange={handleChange}
+                  inputMode={formData.id_type === 'cedula' || formData.id_type === 'rnc' ? 'numeric' : 'text'}
                   maxLength={getIdMaxLength(formData.id_type)}
                   placeholder={getIdPlaceholder(formData.id_type)}
                   className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500"
@@ -376,6 +356,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                   name="phone"
                   value={formData.phone}
                   onChange={handleChange}
+                  inputMode="numeric"
                   maxLength={12}
                   placeholder="809-000-0000"
                   className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500"

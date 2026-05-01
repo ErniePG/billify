@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { X, UserPlus, Trash2, Shield, Mail, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { API_URL } from '../../config/api'
 import { getEmailValidationMessage } from '../../utils/validators'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 export default function MiembrosModal({ isOpen, onClose, empresa }) {
   const [miembros, setMiembros] = useState([])

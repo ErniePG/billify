@@ -84,30 +84,107 @@ class CompanyModel:
         return bool(result.data)
 
     def create(self, user_id, data):
-        result = self.supabase.rpc(
-            'create_company_with_owner',
-            {
-                'p_user_id': user_id,
-                'p_rnc': data['rnc'],
-                'p_legal_name': data['legal_name'],
-                'p_trade_name': data.get('trade_name', data['legal_name']),
-                'p_address': data.get('address', ''),
-                'p_phone': data.get('phone', ''),
-                'p_email': data.get('email', ''),
-                'p_tax_regime': data['tax_regime'],
-            },
-        ).execute()
+        company_id = None
 
-        if not result.data or not result.data[0]['success']:
-            raise Exception(result.data[0]['message'] if result.data else 'Error creating company')
+        try:
+            result = self.supabase.rpc(
+                'create_company_with_owner',
+                {
+                    'p_user_id': user_id,
+                    'p_rnc': data['rnc'],
+                    'p_legal_name': data['legal_name'],
+                    'p_trade_name': data.get('trade_name', data['legal_name']),
+                    'p_address': data.get('address', ''),
+                    'p_phone': data.get('phone', ''),
+                    'p_email': data.get('email', ''),
+                    'p_tax_regime': data['tax_regime'],
+                },
+            ).execute()
 
-        company_id = result.data[0]['company_id']
+            if not result.data or not result.data[0]['success']:
+                raise Exception(result.data[0]['message'] if result.data else 'Error creating company')
+
+            company_id = result.data[0]['company_id']
+        except Exception as error:
+            if not self._should_fallback_from_rpc(error):
+                raise
+            company_id = self._create_company_without_rpc(user_id, data)
 
         logo_url = data.get('logo_url')
         if logo_url:
             self.update(company_id, {'logo_url': logo_url})
 
         return self.get_by_id(company_id)
+
+    @staticmethod
+    def _should_fallback_from_rpc(error):
+        message = str(error or '').lower()
+        return any(
+            token in message
+            for token in [
+                'create_company_with_owner',
+                'function public.create_company_with_owner',
+                'could not find the function',
+                'does not exist',
+                'schema cache',
+            ]
+        )
+
+    def _create_company_without_rpc(self, user_id, data):
+        company_payload = {
+            'rnc': data['rnc'],
+            'legal_name': data['legal_name'],
+            'trade_name': data.get('trade_name') or data['legal_name'],
+            'address': data.get('address', ''),
+            'phone': data.get('phone', ''),
+            'email': data.get('email', ''),
+            'tax_regime': data['tax_regime'],
+            'is_active': True,
+            'created_by': user_id,
+        }
+        company_result = self.supabase.table('companies').insert(company_payload).execute()
+        if not company_result.data:
+            raise Exception('Error creating company')
+
+        company_id = company_result.data[0]['id']
+
+        membership_payload = {
+            'company_id': company_id,
+            'user_id': user_id,
+            'company_role': 'owner',
+            'is_owner': True,
+        }
+        self.supabase.table('company_users').insert(membership_payload).execute()
+
+        self.supabase.table('users').update({'company_id': company_id}).eq('id', user_id).execute()
+
+        self._ensure_main_branch(company_id, company_payload)
+
+        return company_id
+
+    def _ensure_main_branch(self, company_id, company_payload):
+        existing_branch = self.supabase.table('branches') \
+            .select('id') \
+            .eq('company_id', company_id) \
+            .limit(1) \
+            .execute()
+
+        if existing_branch.data:
+            return
+
+        branch_payload = {
+            'company_id': company_id,
+            'name': 'Main Office',
+            'code': 'HQ01',
+            'address': company_payload.get('address', ''),
+            'phone': company_payload.get('phone', ''),
+            'email': company_payload.get('email', ''),
+            'ncf_series': 'B01',
+            'warehouse': True,
+            'is_main': True,
+            'is_active': True,
+        }
+        self.supabase.table('branches').insert(branch_payload).execute()
 
     def update(self, company_id, data):
         allowed = ['legal_name', 'trade_name', 'address', 'phone', 'email', 'logo_url', 'tax_regime']

@@ -32,10 +32,24 @@ import {
 const EMPTY_CLIENTES = []
 const EMPTY_PRODUCTOS = []
 const EMPTY_SUCURSALES = []
+const ADJUSTMENT_REASON_OPTIONS = {
+  credito: [
+    { value: 'Devolución parcial', label: 'Devolución parcial' },
+    { value: 'Descuento aplicado', label: 'Descuento aplicado' },
+    { value: 'Corrección de facturación', label: 'Corrección de facturación' },
+    { value: 'Bonificación comercial', label: 'Bonificación comercial' },
+  ],
+  debito: [
+    { value: 'Cargo extra', label: 'Cargo extra' },
+    { value: 'Interés por mora', label: 'Interés por mora' },
+    { value: 'Corrección de facturación', label: 'Corrección de facturación' },
+    { value: 'Diferencia de precio', label: 'Diferencia de precio' },
+  ],
+}
 const buildCreditNoteForm = () => ({
   note_type: 'credito',
   amount: '',
-  reason: '',
+  reason: 'Devolución parcial',
   description: '',
 })
 
@@ -510,6 +524,14 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     const { name, value } = e.target
     setCreditNoteForm((prev) => ({
       ...prev,
+      ...(name === 'note_type'
+        ? {
+            reason:
+              value === 'debito'
+                ? ADJUSTMENT_REASON_OPTIONS.debito[0].value
+                : ADJUSTMENT_REASON_OPTIONS.credito[0].value,
+          }
+        : {}),
       [name]: value,
     }))
   }
@@ -597,6 +619,9 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   const pendingBalance = Number(currentFactura?.pending_balance ?? Math.max(netTotal - totalPaid, 0))
   const adjustmentNotes = currentFactura?.adjustment_notes || currentFactura?.credit_notes || []
   const isCreditAdjustment = creditNoteForm.note_type !== 'debito'
+  const adjustmentReasonOptions = isCreditAdjustment
+    ? ADJUSTMENT_REASON_OPTIONS.credito
+    : ADJUSTMENT_REASON_OPTIONS.debito
   const adjustmentFormSubmitLabel = isCreditAdjustment ? 'Emitir nota de credito' : 'Emitir nota de debito'
   const canManageAdjustmentNotes =
     modo === 'ver' &&
@@ -1248,14 +1273,18 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                             </div>
                             <div>
                               <label className="mb-2 block text-sm font-semibold text-dark-light">Motivo</label>
-                              <input
-                                type="text"
+                              <select
                                 name="reason"
                                 value={creditNoteForm.reason}
                                 onChange={handleCreditNoteChange}
-                                placeholder="Ajuste comercial, cargo extra, devolucion..."
                                 className="w-full rounded-lg border-2 border-secondary-300 px-4 py-2 focus:border-primary-500 focus:outline-none"
-                              />
+                              >
+                                {adjustmentReasonOptions.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
                           </div>
 

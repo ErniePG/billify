@@ -1,4 +1,5 @@
 import { parseApiResponse } from '../utils/apiResponse'
+import { API_URL } from '../config/api'
 
 /**
  * useApi.js — Helper centralizado de llamadas a la API
@@ -15,8 +16,6 @@ import { parseApiResponse } from '../utils/apiResponse'
  * FIX 401: El token se obtiene de localStorage en cada llamada,
  * no al importar el módulo, para que siempre esté fresco.
  */
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
 
 /** Siempre obtiene el token actualizado en el momento de cada request */
 const getHeaders = () => {

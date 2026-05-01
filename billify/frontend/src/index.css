@@ -34,6 +34,15 @@
     min-height: 100vh;
   }
 
+  body[data-billify-theme='dark'] {
+    color-scheme: dark;
+    @apply text-slate-100;
+    background:
+      radial-gradient(circle at top left, rgba(255, 209, 0, 0.16), transparent 24%),
+      radial-gradient(circle at top right, rgba(255, 255, 255, 0.08), transparent 22%),
+      linear-gradient(180deg, #121212 0%, #161616 18%, #1b1b1b 100%);
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Space Grotesk', 'Manrope', system-ui, sans-serif;
     @apply font-semibold;
@@ -58,6 +67,19 @@
   body.billify-density-compact main {
     font-size: 0.95rem;
   }
+
+  body[data-billify-theme='dark'] input,
+  body[data-billify-theme='dark'] select,
+  body[data-billify-theme='dark'] textarea {
+    background-color: rgba(18, 18, 18, 0.92);
+    color: #f8f3dd;
+    border-color: rgba(255, 209, 0, 0.16);
+  }
+
+  body[data-billify-theme='dark'] input::placeholder,
+  body[data-billify-theme='dark'] textarea::placeholder {
+    color: #9f9476;
+  }
 }
 
 @layer components {
@@ -75,6 +97,15 @@
       linear-gradient(180deg, #fffdf7 0%, #f8f4e9 100%);
     background-size: 44px 44px, 44px 44px, auto, auto;
     background-position: center center, center center, top left, center;
+  }
+
+  body[data-billify-theme='dark'] .billify-shell {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+      radial-gradient(circle at top left, rgba(255, 209, 0, 0.12), transparent 22%),
+      radial-gradient(circle at bottom right, rgba(255, 255, 255, 0.05), transparent 18%),
+      linear-gradient(180deg, #151515 0%, #1b1b1b 100%);
   }
 
   .billify-surface {
@@ -129,6 +160,21 @@
 
   .billify-select {
     @apply w-full appearance-none rounded-2xl border border-secondary-300 bg-white px-4 py-3 text-gray-900 outline-none transition focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10;
+  }
+
+  body[data-billify-theme='dark'] .billify-input,
+  body[data-billify-theme='dark'] .billify-select,
+  body[data-billify-theme='dark'] .billify-surface,
+  body[data-billify-theme='dark'] .billify-surface-muted,
+  body[data-billify-theme='dark'] .billify-toolbar,
+  body[data-billify-theme='dark'] .billify-kpi-card,
+  body[data-billify-theme='dark'] .billify-empty-state {
+    border-color: rgba(255, 209, 0, 0.16);
+    background: rgba(23, 23, 23, 0.92);
+    color: #f8f3dd;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.04),
+      0 26px 50px -34px rgba(0, 0, 0, 0.7);
   }
 
   .billify-table-wrap {
@@ -242,5 +288,47 @@
 
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
+  }
+
+  body[data-billify-theme='dark'] .bg-white,
+  body[data-billify-theme='dark'] .bg-white\/75,
+  body[data-billify-theme='dark'] .bg-white\/80,
+  body[data-billify-theme='dark'] .bg-white\/92,
+  body[data-billify-theme='dark'] .bg-white\/95 {
+    background-color: rgba(22, 22, 22, 0.92) !important;
+  }
+
+  body[data-billify-theme='dark'] .text-dark-DEFAULT {
+    color: #f8f3dd !important;
+  }
+
+  body[data-billify-theme='dark'] .text-dark-light {
+    color: #c5ba9d !important;
+  }
+
+  body[data-billify-theme='dark'] .border-secondary-100,
+  body[data-billify-theme='dark'] .border-secondary-200,
+  body[data-billify-theme='dark'] .border-secondary-300,
+  body[data-billify-theme='dark'] .border-primary-500\/10,
+  body[data-billify-theme='dark'] .border-primary-500\/15,
+  body[data-billify-theme='dark'] .border-primary-500\/20 {
+    border-color: rgba(255, 209, 0, 0.16) !important;
+  }
+
+  body[data-billify-theme='dark'] .bg-secondary-50,
+  body[data-billify-theme='dark'] .bg-secondary-100,
+  body[data-billify-theme='dark'] .bg-secondary-50\/80,
+  body[data-billify-theme='dark'] .bg-primary-50,
+  body[data-billify-theme='dark'] .bg-primary-50\/70,
+  body[data-billify-theme='dark'] .bg-primary-50\/80 {
+    background-color: rgba(255, 209, 0, 0.08) !important;
+  }
+
+  body[data-billify-theme='dark'] .shadow-sm,
+  body[data-billify-theme='dark'] .shadow-md,
+  body[data-billify-theme='dark'] .shadow-lg,
+  body[data-billify-theme='dark'] .shadow-xl,
+  body[data-billify-theme='dark'] .shadow-2xl {
+    box-shadow: 0 24px 48px -36px rgba(0, 0, 0, 0.72) !important;
   }
 }

@@ -7,6 +7,7 @@ Tablas: invoices, invoice_items, invoice_sequences, credit_notes, invoice_audit
 from flask import Blueprint, request, jsonify
 import io
 import httpx
+from postgrest.exceptions import APIError
 from flask import send_file
 from app.models.CompanySetting import CompanySetting
 from app.services.AuditService import AuditService
@@ -18,6 +19,7 @@ import re
 from app.core.supabase import get_supabase_client, reset_supabase_client
 from app.middleware.permissions_middleware import token_required
 from app.utils.adjustment_notes import empty_adjustment_summary, infer_adjustment_note_type, summarize_adjustment_notes
+from app.utils.adjustment_reason_options import build_adjustment_reason_candidates, normalize_adjustment_reason
 from app.utils.billing_profiles import (
     convert_from_base,
     convert_to_base,
@@ -507,6 +509,33 @@ class InvoiceService:
 
     def _generate_debit_note_number(self, company_id):
         return self._generate_adjustment_note_number(company_id, 'ND')
+
+    @staticmethod
+    def _is_reason_constraint_error(error):
+        return 'check_motivo_valido' in str(error)
+
+    def _insert_adjustment_note(self, note_type, credit_note_data):
+        try:
+            result = self.supabase.table('credit_notes').insert(credit_note_data).execute()
+            return result, credit_note_data['reason']
+        except APIError as error:
+            if not self._is_reason_constraint_error(error):
+                raise
+            last_error = error
+
+        for candidate_reason in build_adjustment_reason_candidates(note_type, credit_note_data.get('reason')):
+            if candidate_reason == credit_note_data.get('reason'):
+                continue
+            try:
+                retry_payload = {**credit_note_data, 'reason': candidate_reason}
+                result = self.supabase.table('credit_notes').insert(retry_payload).execute()
+                return result, candidate_reason
+            except APIError as error:
+                if not self._is_reason_constraint_error(error):
+                    raise
+                last_error = error
+
+        raise last_error
 
     def _generate_invoice_number_for_branch(self, branch_id, branch=None):
         ensure_branch_invoice_sequence(self.supabase, branch_id, branch)
@@ -1140,6 +1169,7 @@ class InvoiceService:
             raise ValueError('Adjustment note amount must be greater than 0')
         if not reason:
             raise ValueError('Adjustment note reason is required')
+        reason, description = normalize_adjustment_reason(normalized_note_type, reason, description)
 
         invoice_result = self.supabase.table('invoices')             .select('id, company_id, customer_id, invoice_number, total, status, due_date, overdue_policy')             .eq('id', invoice_id)             .single()             .execute()
 
@@ -1184,12 +1214,12 @@ class InvoiceService:
             'company_id': invoice['company_id'],
             'invoice_id': invoice_id,
             'note_number': note_number,
-            'amount': float(signed_amount),
+            'amount': float(amount),
             'reason': reason,
             'description': description,
         }
 
-        note_result = self.supabase.table('credit_notes').insert(credit_note_data).execute()
+        note_result, reason = self._insert_adjustment_note(normalized_note_type, credit_note_data)
         if not note_result.data:
             raise RuntimeError(f'Error creating {normalized_note_type} note')
 
@@ -1707,4 +1737,3 @@ def download_invoice_pdf(invoice_id):
         print(f"Error download_invoice_pdf: {e}")
         import traceback; traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
-

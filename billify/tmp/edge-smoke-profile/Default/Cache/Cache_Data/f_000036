@@ -1,0 +1,581 @@
+import { createHotContext as __vite__createHotContext } from "/@vite/client";import.meta.hot = __vite__createHotContext("/src/App.jsx");import __vite__cjsImport0_react_jsxDevRuntime from "/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=156d74e0"; const jsxDEV = __vite__cjsImport0_react_jsxDevRuntime["jsxDEV"];
+import * as RefreshRuntime from "/@react-refresh";
+const inWebWorker = typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope;
+let prevRefreshReg;
+let prevRefreshSig;
+if (import.meta.hot && !inWebWorker) {
+  if (!window.$RefreshReg$) {
+    throw new Error(
+      "@vitejs/plugin-react can't detect preamble. Something is wrong."
+    );
+  }
+  prevRefreshReg = window.$RefreshReg$;
+  prevRefreshSig = window.$RefreshSig$;
+  window.$RefreshReg$ = RefreshRuntime.getRefreshReg("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx");
+  window.$RefreshSig$ = RefreshRuntime.createSignatureFunctionForTransform;
+}
+var _s = $RefreshSig$(), _s2 = $RefreshSig$();
+import __vite__cjsImport3_react from "/node_modules/.vite/deps/react.js?v=156d74e0"; const Suspense = __vite__cjsImport3_react["Suspense"]; const useEffect = __vite__cjsImport3_react["useEffect"];
+import { BrowserRouter as Router, Routes, Route, Navigate } from "/node_modules/.vite/deps/react-router-dom.js?v=156d74e0";
+import { QueryClient, QueryClientProvider } from "/node_modules/.vite/deps/@tanstack_react-query.js?v=156d74e0";
+import { Toaster } from "/node_modules/.vite/deps/react-hot-toast.js?v=156d74e0";
+import { useAuthStore } from "/src/store/authStore.js?t=1777595717499";
+import ProtectedRoute from "/src/components/common/ProtectedRoute.jsx?t=1777595721953";
+import RouteLoader from "/src/components/common/RouteLoader.jsx";
+import { useCompanyScope } from "/src/hooks/useCompanyScope.js?t=1777595721953";
+import { applyUserPreferences, getStoredUserPreferences } from "/src/utils/userPreferences.js?t=1777592887071";
+import {
+  ClientesPageScreen,
+  ConfiguracionPageScreen,
+  DashboardLayoutScreen,
+  DashboardPageScreen,
+  EmpresasPageScreen,
+  FacturasPageScreen,
+  ForgotPasswordPageScreen,
+  LandingPageScreen,
+  LoginPageScreen,
+  NotFoundPageScreen,
+  PagosPageScreen,
+  InvoiceVerificationPageScreen,
+  RegisterPageScreen,
+  ReportesPageScreen,
+  ResetPasswordPageScreen,
+  UnauthorizedPageScreen,
+  UsuariosPageScreen,
+  ProductosPageScreen
+} from "/src/routes/lazyScreens.js?t=1777595721953";
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      retry: 1,
+      staleTime: 5 * 60 * 1e3,
+      gcTime: 15 * 60 * 1e3
+    }
+  }
+});
+function WorkspaceRedirect({ target = "/app/dashboard" }) {
+  _s();
+  const { user, loading } = useAuthStore();
+  const { loadingCompanies, companiesInitialized, needsCompanyOnboarding } = useCompanyScope();
+  if (loading || user && (!companiesInitialized || loadingCompanies && !needsCompanyOnboarding)) {
+    return /* @__PURE__ */ jsxDEV(RouteLoader, {}, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 68,
+      columnNumber: 12
+    }, this);
+  }
+  if (!user) {
+    return /* @__PURE__ */ jsxDEV(Navigate, { to: "/login", replace: true }, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 72,
+      columnNumber: 12
+    }, this);
+  }
+  return /* @__PURE__ */ jsxDEV(Navigate, { to: needsCompanyOnboarding ? "/app/empresas" : target, replace: true }, void 0, false, {
+    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+    lineNumber: 75,
+    columnNumber: 10
+  }, this);
+}
+_s(WorkspaceRedirect, "OwimXeCiY7wzRTeVvTpNn628KQQ=", false, function() {
+  return [useAuthStore, useCompanyScope];
+});
+_c = WorkspaceRedirect;
+function App() {
+  _s2();
+  const { initialize } = useAuthStore();
+  useEffect(() => {
+    applyUserPreferences(getStoredUserPreferences());
+    initialize();
+  }, [initialize]);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return void 0;
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleSchemeChange = () => {
+      const preferences = getStoredUserPreferences();
+      if (preferences.theme === "system") {
+        applyUserPreferences(preferences);
+      }
+    };
+    mediaQuery.addEventListener?.("change", handleSchemeChange);
+    return () => {
+      mediaQuery.removeEventListener?.("change", handleSchemeChange);
+    };
+  }, []);
+  return /* @__PURE__ */ jsxDEV(QueryClientProvider, { client: queryClient, children: [
+    /* @__PURE__ */ jsxDEV(Router, { children: /* @__PURE__ */ jsxDEV(Suspense, { fallback: /* @__PURE__ */ jsxDEV(RouteLoader, {}, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 106,
+      columnNumber: 29
+    }, this), children: /* @__PURE__ */ jsxDEV(Routes, { children: [
+      /* @__PURE__ */ jsxDEV(Route, { path: "/", element: /* @__PURE__ */ jsxDEV(LandingPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 110,
+        columnNumber: 38
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 110,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/login", element: /* @__PURE__ */ jsxDEV(LoginPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 113,
+        columnNumber: 43
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 113,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/register", element: /* @__PURE__ */ jsxDEV(RegisterPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 114,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 114,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/forgot-password", element: /* @__PURE__ */ jsxDEV(ForgotPasswordPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 115,
+        columnNumber: 53
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 115,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/reset-password", element: /* @__PURE__ */ jsxDEV(ResetPasswordPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 116,
+        columnNumber: 52
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 116,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/unauthorized", element: /* @__PURE__ */ jsxDEV(UnauthorizedPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 117,
+        columnNumber: 50
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 117,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/verificar/factura/:invoiceId/:verificationCode", element: /* @__PURE__ */ jsxDEV(InvoiceVerificationPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 118,
+        columnNumber: 84
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 118,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/dashboard", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/dashboard" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 121,
+        columnNumber: 47
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 121,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/facturas", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/facturas" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 122,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 122,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/clientes", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/clientes" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 123,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 123,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/productos", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/productos" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 124,
+        columnNumber: 47
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 124,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/empresas", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/empresas" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 125,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 125,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/pagos", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/pagos" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 126,
+        columnNumber: 43
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 126,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/reportes", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/reportes" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 127,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 127,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/configuracion", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/configuracion" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 128,
+        columnNumber: 51
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 128,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(Route, { path: "/usuarios", element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, { target: "/app/usuarios" }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 129,
+        columnNumber: 46
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 129,
+        columnNumber: 13
+      }, this),
+      /* @__PURE__ */ jsxDEV(
+        Route,
+        {
+          path: "/app",
+          element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { children: /* @__PURE__ */ jsxDEV(DashboardLayoutScreen, {}, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+            lineNumber: 135,
+            columnNumber: 19
+          }, this) }, void 0, false, {
+            fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+            lineNumber: 134,
+            columnNumber: 15
+          }, this),
+          children: [
+            /* @__PURE__ */ jsxDEV(Route, { index: true, element: /* @__PURE__ */ jsxDEV(WorkspaceRedirect, {}, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+              lineNumber: 139,
+              columnNumber: 37
+            }, this) }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+              lineNumber: 139,
+              columnNumber: 15
+            }, this),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "usuarios",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requireSuperAdmin: true, children: /* @__PURE__ */ jsxDEV(UsuariosPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 145,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 144,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 141,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "dashboard",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "dashboard", children: /* @__PURE__ */ jsxDEV(DashboardPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 153,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 152,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 149,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "facturas",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "facturas", children: /* @__PURE__ */ jsxDEV(FacturasPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 161,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 160,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 157,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "clientes",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "clientes", children: /* @__PURE__ */ jsxDEV(ClientesPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 169,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 168,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 165,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "productos",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "productos", children: /* @__PURE__ */ jsxDEV(ProductosPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 177,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 176,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 173,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "empresas",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "empresas", allowWithoutCompany: true, children: /* @__PURE__ */ jsxDEV(EmpresasPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 185,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 184,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 181,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "pagos",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "pagos", children: /* @__PURE__ */ jsxDEV(PagosPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 193,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 192,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 189,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(
+              Route,
+              {
+                path: "reportes",
+                element: /* @__PURE__ */ jsxDEV(ProtectedRoute, { requiredModule: "reportes", children: /* @__PURE__ */ jsxDEV(ReportesPageScreen, {}, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 201,
+                  columnNumber: 21
+                }, this) }, void 0, false, {
+                  fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                  lineNumber: 200,
+                  columnNumber: 17
+                }, this)
+              },
+              void 0,
+              false,
+              {
+                fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+                lineNumber: 197,
+                columnNumber: 15
+              },
+              this
+            ),
+            /* @__PURE__ */ jsxDEV(Route, { path: "configuracion", element: /* @__PURE__ */ jsxDEV(ConfiguracionPageScreen, {}, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+              lineNumber: 205,
+              columnNumber: 52
+            }, this) }, void 0, false, {
+              fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+              lineNumber: 205,
+              columnNumber: 15
+            }, this)
+          ]
+        },
+        void 0,
+        true,
+        {
+          fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+          lineNumber: 131,
+          columnNumber: 13
+        },
+        this
+      ),
+      /* @__PURE__ */ jsxDEV(Route, { path: "*", element: /* @__PURE__ */ jsxDEV(NotFoundPageScreen, {}, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 209,
+        columnNumber: 38
+      }, this) }, void 0, false, {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 209,
+        columnNumber: 13
+      }, this)
+    ] }, void 0, true, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 107,
+      columnNumber: 11
+    }, this) }, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 106,
+      columnNumber: 9
+    }, this) }, void 0, false, {
+      fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+      lineNumber: 105,
+      columnNumber: 7
+    }, this),
+    /* @__PURE__ */ jsxDEV(
+      Toaster,
+      {
+        position: "top-right",
+        toastOptions: {
+          duration: 4e3,
+          style: {
+            background: "#202020",
+            color: "#fffef7",
+            border: "1px solid rgba(255, 209, 0, 0.24)",
+            borderRadius: "18px",
+            boxShadow: "0 18px 34px -18px rgba(32, 32, 32, 0.45)"
+          },
+          success: {
+            duration: 3e3,
+            style: {
+              background: "#202020",
+              color: "#fffef7"
+            },
+            iconTheme: {
+              primary: "#10b981",
+              secondary: "#fffef7"
+            }
+          },
+          error: {
+            duration: 4e3,
+            style: {
+              background: "#202020",
+              color: "#fffef7"
+            },
+            iconTheme: {
+              primary: "#ef4444",
+              secondary: "#fffef7"
+            }
+          }
+        }
+      },
+      void 0,
+      false,
+      {
+        fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+        lineNumber: 215,
+        columnNumber: 9
+      },
+      this
+    )
+  ] }, void 0, true, {
+    fileName: "C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx",
+    lineNumber: 104,
+    columnNumber: 5
+  }, this);
+}
+_s2(App, "rghLOGsAavf2fdLC2uvel1NMSXE=", false, function() {
+  return [useAuthStore];
+});
+_c2 = App;
+export default App;
+var _c, _c2;
+$RefreshReg$(_c, "WorkspaceRedirect");
+$RefreshReg$(_c2, "App");
+if (import.meta.hot && !inWebWorker) {
+  window.$RefreshReg$ = prevRefreshReg;
+  window.$RefreshSig$ = prevRefreshSig;
+}
+if (import.meta.hot && !inWebWorker) {
+  RefreshRuntime.__hmr_import(import.meta.url).then((currentExports) => {
+    RefreshRuntime.registerExportsForReactRefresh("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx", currentExports);
+    import.meta.hot.accept((nextExports) => {
+      if (!nextExports) return;
+      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate("C:/Users/PC/Desktop/all/5TO/TALLER/proyectos/billify/billify/frontend/src/App.jsx", currentExports, nextExports);
+      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);
+    });
+  });
+}
+
+//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJtYXBwaW5ncyI6IkFBZ0RXOzs7Ozs7Ozs7Ozs7Ozs7OztBQWhEWCxTQUFTQSxVQUFVQyxpQkFBaUI7QUFDcEMsU0FBU0MsaUJBQWlCQyxRQUFRQyxRQUFRQyxPQUFPQyxnQkFBZ0I7QUFDakUsU0FBU0MsYUFBYUMsMkJBQTJCO0FBQ2pELFNBQVNDLGVBQWU7QUFDeEIsU0FBU0Msb0JBQW9CO0FBQzdCLE9BQU9DLG9CQUFvQjtBQUMzQixPQUFPQyxpQkFBaUI7QUFDeEIsU0FBU0MsdUJBQXVCO0FBQ2hDLFNBQVNDLHNCQUFzQkMsZ0NBQWdDO0FBQy9EO0FBQUEsRUFDRUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsRUFDQUM7QUFBQUEsT0FDSztBQUdQLE1BQU1DLGNBQWMsSUFBSTNCLFlBQVk7QUFBQSxFQUNsQzRCLGdCQUFnQjtBQUFBLElBQ2RDLFNBQVM7QUFBQSxNQUNQQyxzQkFBc0I7QUFBQSxNQUN0QkMsb0JBQW9CO0FBQUEsTUFDcEJDLE9BQU87QUFBQSxNQUNQQyxXQUFXLElBQUksS0FBSztBQUFBLE1BQ3BCQyxRQUFRLEtBQUssS0FBSztBQUFBLElBQ3BCO0FBQUEsRUFDRjtBQUNGLENBQUM7QUFFRCxTQUFTQyxrQkFBa0IsRUFBRUMsU0FBUyxpQkFBaUIsR0FBRztBQUFBQyxLQUFBO0FBQ3hELFFBQU0sRUFBRUMsTUFBTUMsUUFBUSxJQUFJcEMsYUFBYTtBQUN2QyxRQUFNLEVBQUVxQyxrQkFBa0JDLHNCQUFzQkMsdUJBQXVCLElBQUlwQyxnQkFBZ0I7QUFFM0YsTUFBSWlDLFdBQVlELFNBQVMsQ0FBQ0csd0JBQXlCRCxvQkFBb0IsQ0FBQ0UseUJBQTJCO0FBQ2pHLFdBQU8sdUJBQUMsaUJBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxXQUFZO0FBQUEsRUFDckI7QUFFQSxNQUFJLENBQUNKLE1BQU07QUFDVCxXQUFPLHVCQUFDLFlBQVMsSUFBRyxVQUFTLFNBQU8sUUFBN0I7QUFBQTtBQUFBO0FBQUE7QUFBQSxXQUE2QjtBQUFBLEVBQ3RDO0FBRUEsU0FBTyx1QkFBQyxZQUFTLElBQUlJLHlCQUF5QixrQkFBa0JOLFFBQVEsU0FBTyxRQUF4RTtBQUFBO0FBQUE7QUFBQTtBQUFBLFNBQXdFO0FBQ2pGO0FBQUNDLEdBYlFGLG1CQUFpQjtBQUFBLFVBQ0VoQyxjQUNpREcsZUFBZTtBQUFBO0FBQUEsS0FGbkY2QjtBQWVULFNBQVNRLE1BQU07QUFBQUMsTUFBQTtBQUNiLFFBQU0sRUFBRUMsV0FBVyxJQUFJMUMsYUFBYTtBQUVwQ1QsWUFBVSxNQUFNO0FBQ2RhLHlCQUFxQkMseUJBQXlCLENBQUM7QUFDL0NxQyxlQUFXO0FBQUEsRUFDYixHQUFHLENBQUNBLFVBQVUsQ0FBQztBQUVmbkQsWUFBVSxNQUFNO0FBQ2QsUUFBSSxPQUFPb0QsV0FBVyxlQUFlLE9BQU9BLE9BQU9DLGVBQWUsV0FBWSxRQUFPQztBQUVyRixVQUFNQyxhQUFhSCxPQUFPQyxXQUFXLDhCQUE4QjtBQUNuRSxVQUFNRyxxQkFBcUJBLE1BQU07QUFDL0IsWUFBTUMsY0FBYzNDLHlCQUF5QjtBQUM3QyxVQUFJMkMsWUFBWUMsVUFBVSxVQUFVO0FBQ2xDN0MsNkJBQXFCNEMsV0FBVztBQUFBLE1BQ2xDO0FBQUEsSUFDRjtBQUVBRixlQUFXSSxtQkFBbUIsVUFBVUgsa0JBQWtCO0FBQzFELFdBQU8sTUFBTTtBQUNYRCxpQkFBV0ssc0JBQXNCLFVBQVVKLGtCQUFrQjtBQUFBLElBQy9EO0FBQUEsRUFDRixHQUFHLEVBQUU7QUFFTCxTQUNFLHVCQUFDLHVCQUFvQixRQUFRdkIsYUFDM0I7QUFBQSwyQkFBQyxVQUNDLGlDQUFDLFlBQVMsVUFBVSx1QkFBQyxpQkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLFdBQVksR0FDOUIsaUNBQUMsVUFHQztBQUFBLDZCQUFDLFNBQU0sTUFBSyxLQUFJLFNBQVMsdUJBQUMsdUJBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUFrQixLQUEzQztBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQStDO0FBQUEsTUFHL0MsdUJBQUMsU0FBTSxNQUFLLFVBQVMsU0FBUyx1QkFBQyxxQkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQWdCLEtBQTlDO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBa0Q7QUFBQSxNQUNsRCx1QkFBQyxTQUFNLE1BQUssYUFBWSxTQUFTLHVCQUFDLHdCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBbUIsS0FBcEQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUF3RDtBQUFBLE1BQ3hELHVCQUFDLFNBQU0sTUFBSyxvQkFBbUIsU0FBUyx1QkFBQyw4QkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXlCLEtBQWpFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBcUU7QUFBQSxNQUNyRSx1QkFBQyxTQUFNLE1BQUssbUJBQWtCLFNBQVMsdUJBQUMsNkJBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUF3QixLQUEvRDtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQW1FO0FBQUEsTUFDbkUsdUJBQUMsU0FBTSxNQUFLLGlCQUFnQixTQUFTLHVCQUFDLDRCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBdUIsS0FBNUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUFnRTtBQUFBLE1BQ2hFLHVCQUFDLFNBQU0sTUFBSyxtREFBa0QsU0FBUyx1QkFBQyxtQ0FBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQThCLEtBQXJHO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBeUc7QUFBQSxNQUd6Ryx1QkFBQyxTQUFNLE1BQUssY0FBYSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG9CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQTBDLEtBQTVFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBZ0Y7QUFBQSxNQUNoRix1QkFBQyxTQUFNLE1BQUssYUFBWSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG1CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXlDLEtBQTFFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBOEU7QUFBQSxNQUM5RSx1QkFBQyxTQUFNLE1BQUssYUFBWSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG1CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXlDLEtBQTFFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBOEU7QUFBQSxNQUM5RSx1QkFBQyxTQUFNLE1BQUssY0FBYSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG9CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQTBDLEtBQTVFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBZ0Y7QUFBQSxNQUNoRix1QkFBQyxTQUFNLE1BQUssYUFBWSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG1CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXlDLEtBQTFFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBOEU7QUFBQSxNQUM5RSx1QkFBQyxTQUFNLE1BQUssVUFBUyxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLGdCQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXNDLEtBQXBFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBd0U7QUFBQSxNQUN4RSx1QkFBQyxTQUFNLE1BQUssYUFBWSxTQUFTLHVCQUFDLHFCQUFrQixRQUFPLG1CQUExQjtBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQXlDLEtBQTFFO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBOEU7QUFBQSxNQUM5RSx1QkFBQyxTQUFNLE1BQUssa0JBQWlCLFNBQVMsdUJBQUMscUJBQWtCLFFBQU8sd0JBQTFCO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBOEMsS0FBcEY7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUF3RjtBQUFBLE1BQ3hGLHVCQUFDLFNBQU0sTUFBSyxhQUFZLFNBQVMsdUJBQUMscUJBQWtCLFFBQU8sbUJBQTFCO0FBQUE7QUFBQTtBQUFBO0FBQUEsYUFBeUMsS0FBMUU7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUE4RTtBQUFBLE1BRTlFO0FBQUEsUUFBQztBQUFBO0FBQUEsVUFDQyxNQUFLO0FBQUEsVUFDTCxTQUNFLHVCQUFDLGtCQUNDLGlDQUFDLDJCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsaUJBQXNCLEtBRHhCO0FBQUE7QUFBQTtBQUFBO0FBQUEsaUJBRUE7QUFBQSxVQUdGO0FBQUEsbUNBQUMsU0FBTSxPQUFLLE1BQUMsU0FBUyx1QkFBQyx1QkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLG1CQUFrQixLQUF4QztBQUFBO0FBQUE7QUFBQTtBQUFBLG1CQUE0QztBQUFBLFlBRTVDO0FBQUEsY0FBQztBQUFBO0FBQUEsZ0JBQ0MsTUFBSztBQUFBLGdCQUNMLFNBQ0UsdUJBQUMsa0JBQWUsbUJBQWlCLE1BQy9CLGlDQUFDLHdCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBQW1CLEtBRHJCO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBRUE7QUFBQTtBQUFBLGNBTEo7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBLFlBTUc7QUFBQSxZQUVIO0FBQUEsY0FBQztBQUFBO0FBQUEsZ0JBQ0MsTUFBSztBQUFBLGdCQUNMLFNBQ0UsdUJBQUMsa0JBQWUsZ0JBQWUsYUFDN0IsaUNBQUMseUJBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFBb0IsS0FEdEI7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFFQTtBQUFBO0FBQUEsY0FMSjtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsWUFNRztBQUFBLFlBRUg7QUFBQSxjQUFDO0FBQUE7QUFBQSxnQkFDQyxNQUFLO0FBQUEsZ0JBQ0wsU0FDRSx1QkFBQyxrQkFBZSxnQkFBZSxZQUM3QixpQ0FBQyx3QkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLHVCQUFtQixLQURyQjtBQUFBO0FBQUE7QUFBQTtBQUFBLHVCQUVBO0FBQUE7QUFBQSxjQUxKO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQSxZQU1HO0FBQUEsWUFFSDtBQUFBLGNBQUM7QUFBQTtBQUFBLGdCQUNDLE1BQUs7QUFBQSxnQkFDTCxTQUNFLHVCQUFDLGtCQUFlLGdCQUFlLFlBQzdCLGlDQUFDLHdCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBQW1CLEtBRHJCO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBRUE7QUFBQTtBQUFBLGNBTEo7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBLFlBTUc7QUFBQSxZQUVIO0FBQUEsY0FBQztBQUFBO0FBQUEsZ0JBQ0MsTUFBSztBQUFBLGdCQUNMLFNBQ0UsdUJBQUMsa0JBQWUsZ0JBQWUsYUFDN0IsaUNBQUMseUJBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFBb0IsS0FEdEI7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFFQTtBQUFBO0FBQUEsY0FMSjtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsWUFNRztBQUFBLFlBRUg7QUFBQSxjQUFDO0FBQUE7QUFBQSxnQkFDQyxNQUFLO0FBQUEsZ0JBQ0wsU0FDRSx1QkFBQyxrQkFBZSxnQkFBZSxZQUFXLHFCQUFtQixNQUMzRCxpQ0FBQyx3QkFBRDtBQUFBO0FBQUE7QUFBQTtBQUFBLHVCQUFtQixLQURyQjtBQUFBO0FBQUE7QUFBQTtBQUFBLHVCQUVBO0FBQUE7QUFBQSxjQUxKO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQSxZQU1HO0FBQUEsWUFFSDtBQUFBLGNBQUM7QUFBQTtBQUFBLGdCQUNDLE1BQUs7QUFBQSxnQkFDTCxTQUNFLHVCQUFDLGtCQUFlLGdCQUFlLFNBQzdCLGlDQUFDLHFCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBQWdCLEtBRGxCO0FBQUE7QUFBQTtBQUFBO0FBQUEsdUJBRUE7QUFBQTtBQUFBLGNBTEo7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBLFlBTUc7QUFBQSxZQUVIO0FBQUEsY0FBQztBQUFBO0FBQUEsZ0JBQ0MsTUFBSztBQUFBLGdCQUNMLFNBQ0UsdUJBQUMsa0JBQWUsZ0JBQWUsWUFDN0IsaUNBQUMsd0JBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFBbUIsS0FEckI7QUFBQTtBQUFBO0FBQUE7QUFBQSx1QkFFQTtBQUFBO0FBQUEsY0FMSjtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsWUFNRztBQUFBLFlBRUgsdUJBQUMsU0FBTSxNQUFLLGlCQUFnQixTQUFTLHVCQUFDLDZCQUFEO0FBQUE7QUFBQTtBQUFBO0FBQUEsbUJBQXdCLEtBQTdEO0FBQUE7QUFBQTtBQUFBO0FBQUEsbUJBQWlFO0FBQUE7QUFBQTtBQUFBLFFBMUVuRTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsTUEyRUE7QUFBQSxNQUdBLHVCQUFDLFNBQU0sTUFBSyxLQUFJLFNBQVMsdUJBQUMsd0JBQUQ7QUFBQTtBQUFBO0FBQUE7QUFBQSxhQUFtQixLQUE1QztBQUFBO0FBQUE7QUFBQTtBQUFBLGFBQWdEO0FBQUEsU0F0R2xEO0FBQUE7QUFBQTtBQUFBO0FBQUEsV0F1R0EsS0F4R0Y7QUFBQTtBQUFBO0FBQUE7QUFBQSxXQXlHQSxLQTFHRjtBQUFBO0FBQUE7QUFBQTtBQUFBLFdBMkdBO0FBQUEsSUFHRTtBQUFBLE1BQUM7QUFBQTtBQUFBLFFBQ0MsVUFBUztBQUFBLFFBQ1QsY0FBYztBQUFBLFVBQ1o0QixVQUFVO0FBQUEsVUFDVkMsT0FBTztBQUFBLFlBQ0xDLFlBQVk7QUFBQSxZQUNaQyxPQUFPO0FBQUEsWUFDUEMsUUFBUTtBQUFBLFlBQ1JDLGNBQWM7QUFBQSxZQUNkQyxXQUFXO0FBQUEsVUFDYjtBQUFBLFVBQ0FDLFNBQVM7QUFBQSxZQUNQUCxVQUFVO0FBQUEsWUFDVkMsT0FBTztBQUFBLGNBQ0xDLFlBQVk7QUFBQSxjQUNaQyxPQUFPO0FBQUEsWUFDVDtBQUFBLFlBQ0FLLFdBQVc7QUFBQSxjQUNUQyxTQUFTO0FBQUEsY0FDVEMsV0FBVztBQUFBLFlBQ2I7QUFBQSxVQUNGO0FBQUEsVUFDQUMsT0FBTztBQUFBLFlBQ0xYLFVBQVU7QUFBQSxZQUNWQyxPQUFPO0FBQUEsY0FDTEMsWUFBWTtBQUFBLGNBQ1pDLE9BQU87QUFBQSxZQUNUO0FBQUEsWUFDQUssV0FBVztBQUFBLGNBQ1RDLFNBQVM7QUFBQSxjQUNUQyxXQUFXO0FBQUEsWUFDYjtBQUFBLFVBQ0Y7QUFBQSxRQUNGO0FBQUE7QUFBQSxNQWpDRjtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsSUFpQ0k7QUFBQSxPQWhKUjtBQUFBO0FBQUE7QUFBQTtBQUFBLFNBa0pBO0FBRUo7QUFBQ3JCLElBOUtRRCxLQUFHO0FBQUEsVUFDYXhDLFlBQVk7QUFBQTtBQUFBLE1BRDVCd0M7QUFnTFQsZUFBZUE7QUFBRyxJQUFBd0IsSUFBQUM7QUFBQSxhQUFBRCxJQUFBO0FBQUEsYUFBQUMsS0FBQSIsIm5hbWVzIjpbIlN1c3BlbnNlIiwidXNlRWZmZWN0IiwiQnJvd3NlclJvdXRlciIsIlJvdXRlciIsIlJvdXRlcyIsIlJvdXRlIiwiTmF2aWdhdGUiLCJRdWVyeUNsaWVudCIsIlF1ZXJ5Q2xpZW50UHJvdmlkZXIiLCJUb2FzdGVyIiwidXNlQXV0aFN0b3JlIiwiUHJvdGVjdGVkUm91dGUiLCJSb3V0ZUxvYWRlciIsInVzZUNvbXBhbnlTY29wZSIsImFwcGx5VXNlclByZWZlcmVuY2VzIiwiZ2V0U3RvcmVkVXNlclByZWZlcmVuY2VzIiwiQ2xpZW50ZXNQYWdlU2NyZWVuIiwiQ29uZmlndXJhY2lvblBhZ2VTY3JlZW4iLCJEYXNoYm9hcmRMYXlvdXRTY3JlZW4iLCJEYXNoYm9hcmRQYWdlU2NyZWVuIiwiRW1wcmVzYXNQYWdlU2NyZWVuIiwiRmFjdHVyYXNQYWdlU2NyZWVuIiwiRm9yZ290UGFzc3dvcmRQYWdlU2NyZWVuIiwiTGFuZGluZ1BhZ2VTY3JlZW4iLCJMb2dpblBhZ2VTY3JlZW4iLCJOb3RGb3VuZFBhZ2VTY3JlZW4iLCJQYWdvc1BhZ2VTY3JlZW4iLCJJbnZvaWNlVmVyaWZpY2F0aW9uUGFnZVNjcmVlbiIsIlJlZ2lzdGVyUGFnZVNjcmVlbiIsIlJlcG9ydGVzUGFnZVNjcmVlbiIsIlJlc2V0UGFzc3dvcmRQYWdlU2NyZWVuIiwiVW5hdXRob3JpemVkUGFnZVNjcmVlbiIsIlVzdWFyaW9zUGFnZVNjcmVlbiIsIlByb2R1Y3Rvc1BhZ2VTY3JlZW4iLCJxdWVyeUNsaWVudCIsImRlZmF1bHRPcHRpb25zIiwicXVlcmllcyIsInJlZmV0Y2hPbldpbmRvd0ZvY3VzIiwicmVmZXRjaE9uUmVjb25uZWN0IiwicmV0cnkiLCJzdGFsZVRpbWUiLCJnY1RpbWUiLCJXb3Jrc3BhY2VSZWRpcmVjdCIsInRhcmdldCIsIl9zIiwidXNlciIsImxvYWRpbmciLCJsb2FkaW5nQ29tcGFuaWVzIiwiY29tcGFuaWVzSW5pdGlhbGl6ZWQiLCJuZWVkc0NvbXBhbnlPbmJvYXJkaW5nIiwiQXBwIiwiX3MyIiwiaW5pdGlhbGl6ZSIsIndpbmRvdyIsIm1hdGNoTWVkaWEiLCJ1bmRlZmluZWQiLCJtZWRpYVF1ZXJ5IiwiaGFuZGxlU2NoZW1lQ2hhbmdlIiwicHJlZmVyZW5jZXMiLCJ0aGVtZSIsImFkZEV2ZW50TGlzdGVuZXIiLCJyZW1vdmVFdmVudExpc3RlbmVyIiwiZHVyYXRpb24iLCJzdHlsZSIsImJhY2tncm91bmQiLCJjb2xvciIsImJvcmRlciIsImJvcmRlclJhZGl1cyIsImJveFNoYWRvdyIsInN1Y2Nlc3MiLCJpY29uVGhlbWUiLCJwcmltYXJ5Iiwic2Vjb25kYXJ5IiwiZXJyb3IiLCJfYyIsIl9jMiJdLCJpZ25vcmVMaXN0IjpbXSwic291cmNlcyI6WyJBcHAuanN4Il0sInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IFN1c3BlbnNlLCB1c2VFZmZlY3QgfSBmcm9tICdyZWFjdCdcbmltcG9ydCB7IEJyb3dzZXJSb3V0ZXIgYXMgUm91dGVyLCBSb3V0ZXMsIFJvdXRlLCBOYXZpZ2F0ZSB9IGZyb20gJ3JlYWN0LXJvdXRlci1kb20nXG5pbXBvcnQgeyBRdWVyeUNsaWVudCwgUXVlcnlDbGllbnRQcm92aWRlciB9IGZyb20gJ0B0YW5zdGFjay9yZWFjdC1xdWVyeSdcbmltcG9ydCB7IFRvYXN0ZXIgfSBmcm9tICdyZWFjdC1ob3QtdG9hc3QnXG5pbXBvcnQgeyB1c2VBdXRoU3RvcmUgfSBmcm9tICcuL3N0b3JlL2F1dGhTdG9yZSdcbmltcG9ydCBQcm90ZWN0ZWRSb3V0ZSBmcm9tICcuL2NvbXBvbmVudHMvY29tbW9uL1Byb3RlY3RlZFJvdXRlJ1xuaW1wb3J0IFJvdXRlTG9hZGVyIGZyb20gJy4vY29tcG9uZW50cy9jb21tb24vUm91dGVMb2FkZXInXG5pbXBvcnQgeyB1c2VDb21wYW55U2NvcGUgfSBmcm9tICcuL2hvb2tzL3VzZUNvbXBhbnlTY29wZSdcbmltcG9ydCB7IGFwcGx5VXNlclByZWZlcmVuY2VzLCBnZXRTdG9yZWRVc2VyUHJlZmVyZW5jZXMgfSBmcm9tICcuL3V0aWxzL3VzZXJQcmVmZXJlbmNlcydcbmltcG9ydCB7XG4gIENsaWVudGVzUGFnZVNjcmVlbixcbiAgQ29uZmlndXJhY2lvblBhZ2VTY3JlZW4sXG4gIERhc2hib2FyZExheW91dFNjcmVlbixcbiAgRGFzaGJvYXJkUGFnZVNjcmVlbixcbiAgRW1wcmVzYXNQYWdlU2NyZWVuLFxuICBGYWN0dXJhc1BhZ2VTY3JlZW4sXG4gIEZvcmdvdFBhc3N3b3JkUGFnZVNjcmVlbixcbiAgTGFuZGluZ1BhZ2VTY3JlZW4sXG4gIExvZ2luUGFnZVNjcmVlbixcbiAgTm90Rm91bmRQYWdlU2NyZWVuLFxuICBQYWdvc1BhZ2VTY3JlZW4sXG4gIEludm9pY2VWZXJpZmljYXRpb25QYWdlU2NyZWVuLFxuICBSZWdpc3RlclBhZ2VTY3JlZW4sXG4gIFJlcG9ydGVzUGFnZVNjcmVlbixcbiAgUmVzZXRQYXNzd29yZFBhZ2VTY3JlZW4sXG4gIFVuYXV0aG9yaXplZFBhZ2VTY3JlZW4sXG4gIFVzdWFyaW9zUGFnZVNjcmVlbixcbiAgUHJvZHVjdG9zUGFnZVNjcmVlbixcbn0gZnJvbSAnLi9yb3V0ZXMvbGF6eVNjcmVlbnMnXG5cbi8vIENvbmZpZ3VyYXIgUmVhY3QgUXVlcnlcbmNvbnN0IHF1ZXJ5Q2xpZW50ID0gbmV3IFF1ZXJ5Q2xpZW50KHtcbiAgZGVmYXVsdE9wdGlvbnM6IHtcbiAgICBxdWVyaWVzOiB7XG4gICAgICByZWZldGNoT25XaW5kb3dGb2N1czogZmFsc2UsXG4gICAgICByZWZldGNoT25SZWNvbm5lY3Q6IGZhbHNlLFxuICAgICAgcmV0cnk6IDEsXG4gICAgICBzdGFsZVRpbWU6IDUgKiA2MCAqIDEwMDAsXG4gICAgICBnY1RpbWU6IDE1ICogNjAgKiAxMDAwLFxuICAgIH0sXG4gIH0sXG59KVxuXG5mdW5jdGlvbiBXb3Jrc3BhY2VSZWRpcmVjdCh7IHRhcmdldCA9ICcvYXBwL2Rhc2hib2FyZCcgfSkge1xuICBjb25zdCB7IHVzZXIsIGxvYWRpbmcgfSA9IHVzZUF1dGhTdG9yZSgpXG4gIGNvbnN0IHsgbG9hZGluZ0NvbXBhbmllcywgY29tcGFuaWVzSW5pdGlhbGl6ZWQsIG5lZWRzQ29tcGFueU9uYm9hcmRpbmcgfSA9IHVzZUNvbXBhbnlTY29wZSgpXG5cbiAgaWYgKGxvYWRpbmcgfHwgKHVzZXIgJiYgKCFjb21wYW5pZXNJbml0aWFsaXplZCB8fCAobG9hZGluZ0NvbXBhbmllcyAmJiAhbmVlZHNDb21wYW55T25ib2FyZGluZykpKSkge1xuICAgIHJldHVybiA8Um91dGVMb2FkZXIgLz5cbiAgfVxuXG4gIGlmICghdXNlcikge1xuICAgIHJldHVybiA8TmF2aWdhdGUgdG89XCIvbG9naW5cIiByZXBsYWNlIC8+XG4gIH1cblxuICByZXR1cm4gPE5hdmlnYXRlIHRvPXtuZWVkc0NvbXBhbnlPbmJvYXJkaW5nID8gJy9hcHAvZW1wcmVzYXMnIDogdGFyZ2V0fSByZXBsYWNlIC8+XG59XG5cbmZ1bmN0aW9uIEFwcCgpIHtcbiAgY29uc3QgeyBpbml0aWFsaXplIH0gPSB1c2VBdXRoU3RvcmUoKVxuXG4gIHVzZUVmZmVjdCgoKSA9PiB7XG4gICAgYXBwbHlVc2VyUHJlZmVyZW5jZXMoZ2V0U3RvcmVkVXNlclByZWZlcmVuY2VzKCkpXG4gICAgaW5pdGlhbGl6ZSgpXG4gIH0sIFtpbml0aWFsaXplXSlcblxuICB1c2VFZmZlY3QoKCkgPT4ge1xuICAgIGlmICh0eXBlb2Ygd2luZG93ID09PSAndW5kZWZpbmVkJyB8fCB0eXBlb2Ygd2luZG93Lm1hdGNoTWVkaWEgIT09ICdmdW5jdGlvbicpIHJldHVybiB1bmRlZmluZWRcblxuICAgIGNvbnN0IG1lZGlhUXVlcnkgPSB3aW5kb3cubWF0Y2hNZWRpYSgnKHByZWZlcnMtY29sb3Itc2NoZW1lOiBkYXJrKScpXG4gICAgY29uc3QgaGFuZGxlU2NoZW1lQ2hhbmdlID0gKCkgPT4ge1xuICAgICAgY29uc3QgcHJlZmVyZW5jZXMgPSBnZXRTdG9yZWRVc2VyUHJlZmVyZW5jZXMoKVxuICAgICAgaWYgKHByZWZlcmVuY2VzLnRoZW1lID09PSAnc3lzdGVtJykge1xuICAgICAgICBhcHBseVVzZXJQcmVmZXJlbmNlcyhwcmVmZXJlbmNlcylcbiAgICAgIH1cbiAgICB9XG5cbiAgICBtZWRpYVF1ZXJ5LmFkZEV2ZW50TGlzdGVuZXI/LignY2hhbmdlJywgaGFuZGxlU2NoZW1lQ2hhbmdlKVxuICAgIHJldHVybiAoKSA9PiB7XG4gICAgICBtZWRpYVF1ZXJ5LnJlbW92ZUV2ZW50TGlzdGVuZXI/LignY2hhbmdlJywgaGFuZGxlU2NoZW1lQ2hhbmdlKVxuICAgIH1cbiAgfSwgW10pXG5cbiAgcmV0dXJuIChcbiAgICA8UXVlcnlDbGllbnRQcm92aWRlciBjbGllbnQ9e3F1ZXJ5Q2xpZW50fT5cbiAgICAgIDxSb3V0ZXI+XG4gICAgICAgIDxTdXNwZW5zZSBmYWxsYmFjaz17PFJvdXRlTG9hZGVyIC8+fT5cbiAgICAgICAgICA8Um91dGVzPlxuXG4gICAgICAgICAgICB7LyogTGFuZGluZyBQYWdlICovfVxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvXCIgZWxlbWVudD17PExhbmRpbmdQYWdlU2NyZWVuIC8+fSAvPlxuXG4gICAgICAgICAgICB7LyogUnV0YXMgcMO6YmxpY2FzICovfVxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvbG9naW5cIiBlbGVtZW50PXs8TG9naW5QYWdlU2NyZWVuIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvcmVnaXN0ZXJcIiBlbGVtZW50PXs8UmVnaXN0ZXJQYWdlU2NyZWVuIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvZm9yZ290LXBhc3N3b3JkXCIgZWxlbWVudD17PEZvcmdvdFBhc3N3b3JkUGFnZVNjcmVlbiAvPn0gLz5cbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL3Jlc2V0LXBhc3N3b3JkXCIgZWxlbWVudD17PFJlc2V0UGFzc3dvcmRQYWdlU2NyZWVuIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvdW5hdXRob3JpemVkXCIgZWxlbWVudD17PFVuYXV0aG9yaXplZFBhZ2VTY3JlZW4gLz59IC8+XG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi92ZXJpZmljYXIvZmFjdHVyYS86aW52b2ljZUlkLzp2ZXJpZmljYXRpb25Db2RlXCIgZWxlbWVudD17PEludm9pY2VWZXJpZmljYXRpb25QYWdlU2NyZWVuIC8+fSAvPlxuXG4gICAgICAgICAgICB7LyogUmVkaXJlY3RzIGxlZ2FjeSAqL31cbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiL2Rhc2hib2FyZFwiIGVsZW1lbnQ9ezxXb3Jrc3BhY2VSZWRpcmVjdCB0YXJnZXQ9XCIvYXBwL2Rhc2hib2FyZFwiIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvZmFjdHVyYXNcIiBlbGVtZW50PXs8V29ya3NwYWNlUmVkaXJlY3QgdGFyZ2V0PVwiL2FwcC9mYWN0dXJhc1wiIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvY2xpZW50ZXNcIiBlbGVtZW50PXs8V29ya3NwYWNlUmVkaXJlY3QgdGFyZ2V0PVwiL2FwcC9jbGllbnRlc1wiIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvcHJvZHVjdG9zXCIgZWxlbWVudD17PFdvcmtzcGFjZVJlZGlyZWN0IHRhcmdldD1cIi9hcHAvcHJvZHVjdG9zXCIgLz59IC8+XG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9lbXByZXNhc1wiIGVsZW1lbnQ9ezxXb3Jrc3BhY2VSZWRpcmVjdCB0YXJnZXQ9XCIvYXBwL2VtcHJlc2FzXCIgLz59IC8+XG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9wYWdvc1wiIGVsZW1lbnQ9ezxXb3Jrc3BhY2VSZWRpcmVjdCB0YXJnZXQ9XCIvYXBwL3BhZ29zXCIgLz59IC8+XG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9yZXBvcnRlc1wiIGVsZW1lbnQ9ezxXb3Jrc3BhY2VSZWRpcmVjdCB0YXJnZXQ9XCIvYXBwL3JlcG9ydGVzXCIgLz59IC8+XG4gICAgICAgICAgICA8Um91dGUgcGF0aD1cIi9jb25maWd1cmFjaW9uXCIgZWxlbWVudD17PFdvcmtzcGFjZVJlZGlyZWN0IHRhcmdldD1cIi9hcHAvY29uZmlndXJhY2lvblwiIC8+fSAvPlxuICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCIvdXN1YXJpb3NcIiBlbGVtZW50PXs8V29ya3NwYWNlUmVkaXJlY3QgdGFyZ2V0PVwiL2FwcC91c3Vhcmlvc1wiIC8+fSAvPlxuXG4gICAgICAgICAgICA8Um91dGVcbiAgICAgICAgICAgICAgcGF0aD1cIi9hcHBcIlxuICAgICAgICAgICAgICBlbGVtZW50PXtcbiAgICAgICAgICAgICAgICA8UHJvdGVjdGVkUm91dGU+XG4gICAgICAgICAgICAgICAgICA8RGFzaGJvYXJkTGF5b3V0U2NyZWVuIC8+XG4gICAgICAgICAgICAgICAgPC9Qcm90ZWN0ZWRSb3V0ZT5cbiAgICAgICAgICAgICAgfVxuICAgICAgICAgICAgPlxuICAgICAgICAgICAgICA8Um91dGUgaW5kZXggZWxlbWVudD17PFdvcmtzcGFjZVJlZGlyZWN0IC8+fSAvPlxuXG4gICAgICAgICAgICAgIDxSb3V0ZVxuICAgICAgICAgICAgICAgIHBhdGg9XCJ1c3Vhcmlvc1wiXG4gICAgICAgICAgICAgICAgZWxlbWVudD17XG4gICAgICAgICAgICAgICAgICA8UHJvdGVjdGVkUm91dGUgcmVxdWlyZVN1cGVyQWRtaW4+XG4gICAgICAgICAgICAgICAgICAgIDxVc3Vhcmlvc1BhZ2VTY3JlZW4gLz5cbiAgICAgICAgICAgICAgICAgIDwvUHJvdGVjdGVkUm91dGU+XG4gICAgICAgICAgICAgICAgfVxuICAgICAgICAgICAgICAvPlxuICAgICAgICAgICAgICA8Um91dGVcbiAgICAgICAgICAgICAgICBwYXRoPVwiZGFzaGJvYXJkXCJcbiAgICAgICAgICAgICAgICBlbGVtZW50PXtcbiAgICAgICAgICAgICAgICAgIDxQcm90ZWN0ZWRSb3V0ZSByZXF1aXJlZE1vZHVsZT1cImRhc2hib2FyZFwiPlxuICAgICAgICAgICAgICAgICAgICA8RGFzaGJvYXJkUGFnZVNjcmVlbiAvPlxuICAgICAgICAgICAgICAgICAgPC9Qcm90ZWN0ZWRSb3V0ZT5cbiAgICAgICAgICAgICAgICB9XG4gICAgICAgICAgICAgIC8+XG4gICAgICAgICAgICAgIDxSb3V0ZVxuICAgICAgICAgICAgICAgIHBhdGg9XCJmYWN0dXJhc1wiXG4gICAgICAgICAgICAgICAgZWxlbWVudD17XG4gICAgICAgICAgICAgICAgICA8UHJvdGVjdGVkUm91dGUgcmVxdWlyZWRNb2R1bGU9XCJmYWN0dXJhc1wiPlxuICAgICAgICAgICAgICAgICAgICA8RmFjdHVyYXNQYWdlU2NyZWVuIC8+XG4gICAgICAgICAgICAgICAgICA8L1Byb3RlY3RlZFJvdXRlPlxuICAgICAgICAgICAgICAgIH1cbiAgICAgICAgICAgICAgLz5cbiAgICAgICAgICAgICAgPFJvdXRlXG4gICAgICAgICAgICAgICAgcGF0aD1cImNsaWVudGVzXCJcbiAgICAgICAgICAgICAgICBlbGVtZW50PXtcbiAgICAgICAgICAgICAgICAgIDxQcm90ZWN0ZWRSb3V0ZSByZXF1aXJlZE1vZHVsZT1cImNsaWVudGVzXCI+XG4gICAgICAgICAgICAgICAgICAgIDxDbGllbnRlc1BhZ2VTY3JlZW4gLz5cbiAgICAgICAgICAgICAgICAgIDwvUHJvdGVjdGVkUm91dGU+XG4gICAgICAgICAgICAgICAgfVxuICAgICAgICAgICAgICAvPlxuICAgICAgICAgICAgICA8Um91dGVcbiAgICAgICAgICAgICAgICBwYXRoPVwicHJvZHVjdG9zXCJcbiAgICAgICAgICAgICAgICBlbGVtZW50PXtcbiAgICAgICAgICAgICAgICAgIDxQcm90ZWN0ZWRSb3V0ZSByZXF1aXJlZE1vZHVsZT1cInByb2R1Y3Rvc1wiPlxuICAgICAgICAgICAgICAgICAgICA8UHJvZHVjdG9zUGFnZVNjcmVlbiAvPlxuICAgICAgICAgICAgICAgICAgPC9Qcm90ZWN0ZWRSb3V0ZT5cbiAgICAgICAgICAgICAgICB9XG4gICAgICAgICAgICAgIC8+XG4gICAgICAgICAgICAgIDxSb3V0ZVxuICAgICAgICAgICAgICAgIHBhdGg9XCJlbXByZXNhc1wiXG4gICAgICAgICAgICAgICAgZWxlbWVudD17XG4gICAgICAgICAgICAgICAgICA8UHJvdGVjdGVkUm91dGUgcmVxdWlyZWRNb2R1bGU9XCJlbXByZXNhc1wiIGFsbG93V2l0aG91dENvbXBhbnk+XG4gICAgICAgICAgICAgICAgICAgIDxFbXByZXNhc1BhZ2VTY3JlZW4gLz5cbiAgICAgICAgICAgICAgICAgIDwvUHJvdGVjdGVkUm91dGU+XG4gICAgICAgICAgICAgICAgfVxuICAgICAgICAgICAgICAvPlxuICAgICAgICAgICAgICA8Um91dGVcbiAgICAgICAgICAgICAgICBwYXRoPVwicGFnb3NcIlxuICAgICAgICAgICAgICAgIGVsZW1lbnQ9e1xuICAgICAgICAgICAgICAgICAgPFByb3RlY3RlZFJvdXRlIHJlcXVpcmVkTW9kdWxlPVwicGFnb3NcIj5cbiAgICAgICAgICAgICAgICAgICAgPFBhZ29zUGFnZVNjcmVlbiAvPlxuICAgICAgICAgICAgICAgICAgPC9Qcm90ZWN0ZWRSb3V0ZT5cbiAgICAgICAgICAgICAgICB9XG4gICAgICAgICAgICAgIC8+XG4gICAgICAgICAgICAgIDxSb3V0ZVxuICAgICAgICAgICAgICAgIHBhdGg9XCJyZXBvcnRlc1wiXG4gICAgICAgICAgICAgICAgZWxlbWVudD17XG4gICAgICAgICAgICAgICAgICA8UHJvdGVjdGVkUm91dGUgcmVxdWlyZWRNb2R1bGU9XCJyZXBvcnRlc1wiPlxuICAgICAgICAgICAgICAgICAgICA8UmVwb3J0ZXNQYWdlU2NyZWVuIC8+XG4gICAgICAgICAgICAgICAgICA8L1Byb3RlY3RlZFJvdXRlPlxuICAgICAgICAgICAgICAgIH1cbiAgICAgICAgICAgICAgLz5cbiAgICAgICAgICAgICAgPFJvdXRlIHBhdGg9XCJjb25maWd1cmFjaW9uXCIgZWxlbWVudD17PENvbmZpZ3VyYWNpb25QYWdlU2NyZWVuIC8+fSAvPlxuICAgICAgICAgICAgPC9Sb3V0ZT5cblxuICAgICAgICAgICAgey8qIDQwNCAqL31cbiAgICAgICAgICAgIDxSb3V0ZSBwYXRoPVwiKlwiIGVsZW1lbnQ9ezxOb3RGb3VuZFBhZ2VTY3JlZW4gLz59IC8+XG4gICAgICAgICAgPC9Sb3V0ZXM+XG4gICAgICAgIDwvU3VzcGVuc2U+XG4gICAgICA8L1JvdXRlcj5cblxuICAgICAgey8qIFRvYXN0IG5vdGlmaWNhdGlvbnMgKi99XG4gICAgICAgIDxUb2FzdGVyXG4gICAgICAgICAgcG9zaXRpb249XCJ0b3AtcmlnaHRcIlxuICAgICAgICAgIHRvYXN0T3B0aW9ucz17e1xuICAgICAgICAgICAgZHVyYXRpb246IDQwMDAsXG4gICAgICAgICAgICBzdHlsZToge1xuICAgICAgICAgICAgICBiYWNrZ3JvdW5kOiAnIzIwMjAyMCcsXG4gICAgICAgICAgICAgIGNvbG9yOiAnI2ZmZmVmNycsXG4gICAgICAgICAgICAgIGJvcmRlcjogJzFweCBzb2xpZCByZ2JhKDI1NSwgMjA5LCAwLCAwLjI0KScsXG4gICAgICAgICAgICAgIGJvcmRlclJhZGl1czogJzE4cHgnLFxuICAgICAgICAgICAgICBib3hTaGFkb3c6ICcwIDE4cHggMzRweCAtMThweCByZ2JhKDMyLCAzMiwgMzIsIDAuNDUpJyxcbiAgICAgICAgICAgIH0sXG4gICAgICAgICAgICBzdWNjZXNzOiB7XG4gICAgICAgICAgICAgIGR1cmF0aW9uOiAzMDAwLFxuICAgICAgICAgICAgICBzdHlsZToge1xuICAgICAgICAgICAgICAgIGJhY2tncm91bmQ6ICcjMjAyMDIwJyxcbiAgICAgICAgICAgICAgICBjb2xvcjogJyNmZmZlZjcnLFxuICAgICAgICAgICAgICB9LFxuICAgICAgICAgICAgICBpY29uVGhlbWU6IHtcbiAgICAgICAgICAgICAgICBwcmltYXJ5OiAnIzEwYjk4MScsXG4gICAgICAgICAgICAgICAgc2Vjb25kYXJ5OiAnI2ZmZmVmNycsXG4gICAgICAgICAgICAgIH0sXG4gICAgICAgICAgICB9LFxuICAgICAgICAgICAgZXJyb3I6IHtcbiAgICAgICAgICAgICAgZHVyYXRpb246IDQwMDAsXG4gICAgICAgICAgICAgIHN0eWxlOiB7XG4gICAgICAgICAgICAgICAgYmFja2dyb3VuZDogJyMyMDIwMjAnLFxuICAgICAgICAgICAgICAgIGNvbG9yOiAnI2ZmZmVmNycsXG4gICAgICAgICAgICAgIH0sXG4gICAgICAgICAgICAgIGljb25UaGVtZToge1xuICAgICAgICAgICAgICAgIHByaW1hcnk6ICcjZWY0NDQ0JyxcbiAgICAgICAgICAgICAgICBzZWNvbmRhcnk6ICcjZmZmZWY3JyxcbiAgICAgICAgICAgICAgfSxcbiAgICAgICAgICAgIH0sXG4gICAgICAgICAgfX1cbiAgICAgICAgLz5cbiAgICA8L1F1ZXJ5Q2xpZW50UHJvdmlkZXI+XG4gIClcbn1cblxuZXhwb3J0IGRlZmF1bHQgQXBwXG4iXSwiZmlsZSI6IkM6L1VzZXJzL1BDL0Rlc2t0b3AvYWxsLzVUTy9UQUxMRVIvcHJveWVjdG9zL2JpbGxpZnkvYmlsbGlmeS9mcm9udGVuZC9zcmMvQXBwLmpzeCJ9
