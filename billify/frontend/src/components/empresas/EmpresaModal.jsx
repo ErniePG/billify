@@ -6,6 +6,8 @@ import { z } from 'zod'
 import toast from 'react-hot-toast'
 
 import { empresasApi } from '../../hooks/useApi'
+import FieldLabel, { FieldHelpIcon } from '../ui/FieldLabel'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
 import { formatDominicanPhone, formatRNC } from '../../utils/inputFormatters'
 import { EMAIL_VALIDATION_MESSAGE, isValidEmail } from '../../utils/validators'
@@ -202,7 +204,10 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
 
               <div className="flex-1 text-center sm:text-left">
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-primary-700">Identidad visual</p>
-                <h3 className="mt-2 text-lg font-bold text-dark-DEFAULT">Logo de la empresa</h3>
+                <h3 className="mt-2 inline-flex items-center gap-1.5 text-lg font-bold text-dark-DEFAULT">
+                  <span>Logo de la empresa</span>
+                  <FieldHelpIcon help={FIELD_HELP.companyLogo} />
+                </h3>
                 <p className="mt-1 text-sm text-dark-light">
                   Se mostrara en el listado de empresas, en las facturas PDF y en los reportes PDF.
                 </p>
@@ -217,9 +222,9 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">
+            <FieldLabel help={FIELD_HELP.rnc} className="mb-2 block text-sm font-bold text-dark-DEFAULT">
               RNC * {!isEditing && <span className="text-xs font-normal text-dark-light">(Formato: 000-00000-0)</span>}
-            </label>
+            </FieldLabel>
               <input
                 type="text"
                 {...register('rnc')}
@@ -234,7 +239,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Razon Social *</label>
+            <FieldLabel help={FIELD_HELP.legalName} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Razon Social *</FieldLabel>
             <input
               type="text"
               {...register('legal_name')}
@@ -247,7 +252,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Nombre Comercial</label>
+              <FieldLabel help={FIELD_HELP.tradeName} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Nombre Comercial</FieldLabel>
               <input
                 type="text"
                 {...register('trade_name')}
@@ -258,7 +263,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Regimen Fiscal *</label>
+              <FieldLabel help={FIELD_HELP.taxRegime} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Regimen Fiscal *</FieldLabel>
               <select
                 {...register('tax_regime')}
                 disabled={blockInteraction}
@@ -271,7 +276,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Direccion</label>
+            <FieldLabel help={FIELD_HELP.address} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Direccion</FieldLabel>
             <textarea
               {...register('address')}
               rows={3}
@@ -283,7 +288,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Telefono</label>
+              <FieldLabel help={FIELD_HELP.phone} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Telefono</FieldLabel>
               <input
                 type="tel"
                 {...register('phone')}
@@ -297,7 +302,7 @@ export default function EmpresaModal({ isOpen, onClose, empresa = null, onSucces
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-bold text-dark-DEFAULT">Email</label>
+              <FieldLabel help={FIELD_HELP.email} className="mb-2 block text-sm font-bold text-dark-DEFAULT">Email</FieldLabel>
               <input
                 type="text"
                 {...register('email')}

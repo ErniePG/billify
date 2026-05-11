@@ -6,10 +6,12 @@ import {
   X, Loader2, Building2, Save, Shield
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import FieldLabel, { FieldHelpIcon } from '../../components/ui/FieldLabel'
 import { useCompanyScope } from '../../hooks/useCompanyScope'
 import { productosApi } from '../../hooks/useApi'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { invalidateProductWorkspace, useProductsWorkspaceQuery } from '../../hooks/useWorkspaceQueries'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
 import { sanitizeApiErrorMessage } from '../../utils/apiErrors'
 import { formatBranchName, formatCurrency } from '../../utils/formatters'
@@ -168,6 +170,21 @@ export default function ProductosPage() {
     if (costError) {
       toast.error(costError)
       return
+    }
+
+    if (formData.track_stock) {
+      const stockActual = Number(formData.stock || 0)
+      const stockMinimo = Number(formData.min_stock || 0)
+
+      if (!Number.isFinite(stockActual) || !Number.isFinite(stockMinimo)) {
+        toast.error('El stock debe ser un numero valido')
+        return
+      }
+
+      if (stockActual > stockMinimo) {
+        toast.error('El stock actual no puede superar el stock minimo')
+        return
+      }
     }
 
     setSubmittingProduct(true)
@@ -508,7 +525,7 @@ export default function ProductosPage() {
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Sucursal *</label>
+                <FieldLabel help={FIELD_HELP.productBranch} className="block text-sm font-semibold text-dark-light mb-2">Sucursal *</FieldLabel>
                 <select
                   name="branch_id"
                   value={formData.branch_id}
@@ -527,7 +544,7 @@ export default function ProductosPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Tipo *</label>
+                  <FieldLabel help={FIELD_HELP.productType} className="block text-sm font-semibold text-dark-light mb-2">Tipo *</FieldLabel>
                   {/* type en lugar de tipo */}
                   <select name="type" value={formData.type} onChange={onChange}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500">
@@ -536,7 +553,7 @@ export default function ProductosPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Código *</label>
+                  <FieldLabel help={FIELD_HELP.productCode} className="block text-sm font-semibold text-dark-light mb-2">Código *</FieldLabel>
                   {/* code en lugar de codigo */}
                   <input type="text" name="code" value={formData.code} onChange={onChange}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
@@ -545,14 +562,14 @@ export default function ProductosPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Nombre *</label>
+                <FieldLabel help={FIELD_HELP.productName} className="block text-sm font-semibold text-dark-light mb-2">Nombre *</FieldLabel>
                 {/* name en lugar de nombre */}
                 <input type="text" name="name" value={formData.name} onChange={onChange}
                   className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" required />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Descripción</label>
+                <FieldLabel help={FIELD_HELP.productDescription} className="block text-sm font-semibold text-dark-light mb-2">Descripción</FieldLabel>
                 {/* description en lugar de descripcion */}
                 <textarea name="description" value={formData.description} onChange={onChange} rows={3}
                   className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
@@ -560,7 +577,7 @@ export default function ProductosPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Categoría</label>
+                  <FieldLabel help={FIELD_HELP.productCategory} className="block text-sm font-semibold text-dark-light mb-2">Categoría</FieldLabel>
                   {/* category_id en lugar de categoria_id */}
                   <select name="category_id" value={formData.category_id} onChange={onChange}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500">
@@ -570,7 +587,7 @@ export default function ProductosPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Unidad de Medida</label>
+                  <FieldLabel help={FIELD_HELP.unitOfMeasure} className="block text-sm font-semibold text-dark-light mb-2">Unidad de Medida</FieldLabel>
                   {/* unit_of_measure en lugar de unidad_medida */}
                   <select name="unit_of_measure" value={formData.unit_of_measure} onChange={onChange}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500">
@@ -588,14 +605,14 @@ export default function ProductosPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</label>
+                  <FieldLabel help={FIELD_HELP.price} className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</FieldLabel>
                   {/* price en lugar de precio */}
                   <input type="number" name="price" value={formData.price} onChange={onChange}
                     step="0.01" min="0" max={MAX_MONEY_VALUE} required
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-dark-light mb-2">Costo ({currency})</label>
+                  <FieldLabel help={FIELD_HELP.cost} className="block text-sm font-semibold text-dark-light mb-2">Costo ({currency})</FieldLabel>
                   {/* cost en lugar de costo */}
                   <input type="number" name="cost" value={formData.cost} onChange={onChange}
                     step="0.01" min="0" max={MAX_MONEY_VALUE}
@@ -611,11 +628,16 @@ export default function ProductosPage() {
                 <label className="flex items-center space-x-2 cursor-pointer">
                   <input type="checkbox" name="has_tax" checked={formData.has_tax} onChange={onChange}
                     className="w-5 h-5 text-primary-500 border-2 border-secondary-300 rounded focus:ring-primary-500" />
-                  <span className="text-sm font-semibold text-dark-light">Aplica ITBIS</span>
+                  <span className="text-sm font-semibold text-dark-light">
+                    Aplica ITBIS
+                    <span className="ml-1.5 inline-flex align-middle">
+                      <FieldHelpIcon help={FIELD_HELP.appliesTax} />
+                    </span>
+                  </span>
                 </label>
                 {formData.has_tax && (
                   <div className="flex items-center space-x-2">
-                    <label className="text-sm font-semibold text-dark-light">Tasa:</label>
+                    <FieldLabel help={FIELD_HELP.taxRate} className="text-sm font-semibold text-dark-light">Tasa:</FieldLabel>
                     <input type="number" name="tax_rate" value={formData.tax_rate} onChange={onChange}
                       step="0.01" min="0" max="100"
                       className="w-20 px-2 py-1 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 text-center" />
@@ -629,18 +651,23 @@ export default function ProductosPage() {
                 <label className="flex items-center space-x-2 cursor-pointer mb-3">
                   <input type="checkbox" name="track_stock" checked={formData.track_stock} onChange={onChange}
                     className="w-5 h-5 text-primary-500 border-2 border-secondary-300 rounded focus:ring-primary-500" />
-                  <span className="text-sm font-semibold text-dark-light">Controlar inventario</span>
+                  <span className="text-sm font-semibold text-dark-light">
+                    Controlar inventario
+                    <span className="ml-1.5 inline-flex align-middle">
+                      <FieldHelpIcon help={FIELD_HELP.trackStock} />
+                    </span>
+                  </span>
                 </label>
                 {formData.track_stock && (
                   <div className="grid grid-cols-2 gap-4 pl-7">
                     <div>
-                      <label className="block text-sm font-semibold text-dark-light mb-2">Stock Actual</label>
-                      <input type="number" name="stock" value={formData.stock} onChange={onChange} min="0"
+                      <FieldLabel help={FIELD_HELP.stock} className="block text-sm font-semibold text-dark-light mb-2">Stock Actual</FieldLabel>
+                      <input type="number" name="stock" value={formData.stock} onChange={onChange} min="0" step="1"
                         className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                     </div>
                     <div>
-                      <label className="block text-sm font-semibold text-dark-light mb-2">Stock Mínimo</label>
-                      <input type="number" name="min_stock" value={formData.min_stock} onChange={onChange} min="0"
+                      <FieldLabel help={FIELD_HELP.minStock} className="block text-sm font-semibold text-dark-light mb-2">Stock Mínimo</FieldLabel>
+                      <input type="number" name="min_stock" value={formData.min_stock} onChange={onChange} min="0" step="1"
                         className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                     </div>
                   </div>
@@ -649,7 +676,7 @@ export default function ProductosPage() {
 
               {/* Imagen — image_url en lugar de imagen_url */}
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Imagen</label>
+                <FieldLabel help={FIELD_HELP.image} className="block text-sm font-semibold text-dark-light mb-2">Imagen</FieldLabel>
                 {formData.image_url && (
                   <img src={formData.image_url} alt="Preview" className="w-full h-40 object-cover rounded-lg mb-2" />
                 )}

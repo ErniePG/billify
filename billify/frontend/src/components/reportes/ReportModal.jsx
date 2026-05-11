@@ -3,6 +3,8 @@ import { Download, FileText, Loader2, Save, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { useReportFiltersQuery } from '../../hooks/useWorkspaceQueries'
+import FieldLabel, { FieldHelpIcon } from '../ui/FieldLabel'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { formatReportFormatLabel, generateReport, getReportDownloadUrl } from '../../services/reportService'
 
 const buildInitialForm = (defaultType) => {
@@ -156,7 +158,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
         <form onSubmit={handleSubmit} className="space-y-6 p-6">
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Tipo de reporte</label>
+              <FieldLabel help={FIELD_HELP.reportType}>Tipo de reporte</FieldLabel>
               <select name="report_type" value={formData.report_type} onChange={handleChange} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
                 {catalog.map((item) => (
                   <option key={item.report_type} value={item.report_type}>
@@ -167,7 +169,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
             </div>
 
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Formato</label>
+              <FieldLabel help={FIELD_HELP.reportFormat}>Formato</FieldLabel>
               <select name="format" value={formData.format} onChange={handleChange} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
                 {(selectedReport?.formats || ['pdf']).map((format) => (
                   <option key={format} value={format}>
@@ -192,18 +194,18 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Fecha desde</label>
+              <FieldLabel help={FIELD_HELP.dateFrom}>Fecha desde</FieldLabel>
               <input type="date" name="date_from" value={formData.date_from} onChange={handleChange} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
             </div>
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Fecha hasta</label>
+              <FieldLabel help={FIELD_HELP.dateTo}>Fecha hasta</FieldLabel>
               <input type="date" name="date_to" value={formData.date_to} onChange={handleChange} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
             </div>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Cliente</label>
+              <FieldLabel help={FIELD_HELP.customerFilter}>Cliente</FieldLabel>
               <select name="customer_id" value={formData.customer_id} onChange={handleChange} disabled={!selectedReport?.supports_customer_filter} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100">
                 <option value="">Todos los clientes</option>
                 {customers.map((customer) => (
@@ -214,7 +216,7 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
               </select>
             </div>
             <div>
-              <label className="mb-2 block text-sm font-semibold text-dark-light">Sucursal</label>
+              <FieldLabel help={FIELD_HELP.branchFilter}>Sucursal</FieldLabel>
               <select name="branch_id" value={formData.branch_id} onChange={handleChange} disabled={!selectedReport?.supports_branch_filter} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100">
                 <option value="">Todas las sucursales</option>
                 {branches.map((branch) => (
@@ -230,7 +232,10 @@ export default function ReportModal({ companyId, catalog, defaultType, onClose, 
             <div className="flex items-start gap-3">
               <Download className="mt-1 h-5 w-5 text-primary-500" />
               <div>
-                <p className="font-semibold text-dark-DEFAULT">Descargar al generar</p>
+                <p className="inline-flex items-center gap-1.5 font-semibold text-dark-DEFAULT">
+                  <span>Descargar al generar</span>
+                  <FieldHelpIcon help={FIELD_HELP.autoDownload} />
+                </p>
                 <p className="text-sm text-dark-light">Si el reporte queda persistido, se descargará automáticamente.</p>
               </div>
             </div>

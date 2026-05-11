@@ -3,8 +3,10 @@ import { Camera, Save, User, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { clientesApi } from '../../hooks/useApi'
+import FieldLabel, { FieldHelpIcon } from '../ui/FieldLabel'
 import { useCompanySettings } from '../../hooks/useCompanySettings'
 import { COMPANY_CURRENCY_OPTIONS } from '../../utils/companySettings'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { extractImageFileFromInput } from '../../utils/fileUploads'
 import { formatCedula, formatDominicanPhone, formatRNC } from '../../utils/inputFormatters'
 import { getEmailValidationMessage } from '../../utils/validators'
@@ -247,9 +249,9 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">
+                <FieldLabel help={FIELD_HELP.customerType} className="block text-sm font-semibold text-dark-light mb-2">
                   Tipo de Cliente
-                </label>
+                </FieldLabel>
                 <select
                   name="customer_type"
                   value={formData.customer_type}
@@ -261,9 +263,9 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">
+                <FieldLabel help={FIELD_HELP.idType} className="block text-sm font-semibold text-dark-light mb-2">
                   Tipo de Identificacion
-                </label>
+                </FieldLabel>
                 <select
                   name="id_type"
                   value={formData.id_type}
@@ -280,10 +282,10 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">
+                <FieldLabel help={FIELD_HELP.idNumber} className="block text-sm font-semibold text-dark-light mb-2">
                   {formData.id_type === 'rnc' ? 'RNC' : formData.id_type === 'cedula' ? 'Cedula' : 'Identificacion'}
                   <span className="text-red-500 ml-1">*</span>
-                </label>
+                </FieldLabel>
                 <input
                   type="text"
                   name="id_number"
@@ -301,10 +303,10 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 </p>
               </div>
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">
+                <FieldLabel help={FIELD_HELP.customerName} className="block text-sm font-semibold text-dark-light mb-2">
                   {formData.customer_type === 'empresa' ? 'Razon Social' : 'Nombre Completo'}
                   <span className="text-red-500 ml-1">*</span>
-                </label>
+                </FieldLabel>
                 <input
                   type="text"
                   name="name"
@@ -318,9 +320,9 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
             {formData.customer_type === 'empresa' && (
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">
+                <FieldLabel help={FIELD_HELP.tradeName} className="block text-sm font-semibold text-dark-light mb-2">
                   Nombre Comercial
-                </label>
+                </FieldLabel>
                 <input
                   type="text"
                   name="trade_name"
@@ -333,7 +335,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Email</label>
+                <FieldLabel help={FIELD_HELP.email} className="block text-sm font-semibold text-dark-light mb-2">Email</FieldLabel>
                 <input
                   type="text"
                   name="email"
@@ -350,7 +352,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 {formErrors.email && <p className="mt-1 text-sm font-semibold text-red-600">{formErrors.email}</p>}
               </div>
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Telefono</label>
+                <FieldLabel help={FIELD_HELP.phone} className="block text-sm font-semibold text-dark-light mb-2">Telefono</FieldLabel>
                 <input
                   type="text"
                   name="phone"
@@ -365,7 +367,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-dark-light mb-2">Direccion</label>
+              <FieldLabel help={FIELD_HELP.address} className="block text-sm font-semibold text-dark-light mb-2">Direccion</FieldLabel>
               <textarea
                 name="address"
                 value={formData.address}
@@ -377,7 +379,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Ciudad</label>
+                <FieldLabel help={FIELD_HELP.city} className="block text-sm font-semibold text-dark-light mb-2">Ciudad</FieldLabel>
                 <input
                   type="text"
                   name="city"
@@ -387,7 +389,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Provincia</label>
+                <FieldLabel help={FIELD_HELP.province} className="block text-sm font-semibold text-dark-light mb-2">Provincia</FieldLabel>
                 <input
                   type="text"
                   name="province"
@@ -410,13 +412,16 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 />
                 <span className="text-sm font-semibold text-dark-light">
                   {companySettings.allow_tax_exempt_customers ? 'Aplica ITBIS a este cliente' : 'ITBIS obligatorio para esta empresa'}
+                  <span className="ml-1.5 inline-flex align-middle">
+                    <FieldHelpIcon help={FIELD_HELP.hasTax} />
+                  </span>
                 </span>
               </label>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Retencion por defecto (%)</label>
+                <FieldLabel help={FIELD_HELP.retentionRate} className="block text-sm font-semibold text-dark-light mb-2">Retencion por defecto (%)</FieldLabel>
                 <input
                   type="number"
                   name="retention_rate"
@@ -429,7 +434,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-dark-light mb-2">Moneda preferida</label>
+                <FieldLabel help={FIELD_HELP.preferredCurrency} className="block text-sm font-semibold text-dark-light mb-2">Moneda preferida</FieldLabel>
                 <select
                   name="preferred_currency"
                   value={formData.preferred_currency}
@@ -447,7 +452,7 @@ export default function ClienteModal({ cliente, companyId, onClose, onSuccess })
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-dark-light mb-2">Notas</label>
+              <FieldLabel help={FIELD_HELP.notes} className="block text-sm font-semibold text-dark-light mb-2">Notas</FieldLabel>
               <textarea
                 name="notes"
                 value={formData.notes}

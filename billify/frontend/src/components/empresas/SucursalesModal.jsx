@@ -20,8 +20,10 @@ import {
 import toast from 'react-hot-toast'
 
 import { API_URL } from '../../config/api'
+import FieldLabel, { FieldHelpIcon } from '../ui/FieldLabel'
 import { useAuthStore } from '../../store/authStore'
 import { invalidateBranchWorkspace } from '../../hooks/useWorkspaceQueries'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { formatDominicanPhone, formatPositiveInteger } from '../../utils/inputFormatters'
 import { getEmailValidationMessage } from '../../utils/validators'
 
@@ -452,9 +454,9 @@ export default function SucursalesModal({ empresa, onClose }) {
                 <form onSubmit={handleSubmit} className="space-y-6">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">
+                      <FieldLabel help={FIELD_HELP.branchName}>
                         Nombre <span className="text-red-500">*</span>
-                      </label>
+                      </FieldLabel>
                       <input
                         type="text"
                         name="name"
@@ -465,7 +467,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Código</label>
+                      <FieldLabel help={FIELD_HELP.branchCode}>Código</FieldLabel>
                       <input
                         type="text"
                         name="code"
@@ -478,7 +480,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-dark-light">Dirección</label>
+                    <FieldLabel help={FIELD_HELP.address}>Dirección</FieldLabel>
                     <textarea
                       name="address"
                       value={formData.address}
@@ -490,7 +492,7 @@ export default function SucursalesModal({ empresa, onClose }) {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Teléfono</label>
+                      <FieldLabel help={FIELD_HELP.phone}>Teléfono</FieldLabel>
                       <input
                         type="tel"
                         name="phone"
@@ -503,7 +505,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Email</label>
+                      <FieldLabel help={FIELD_HELP.email}>Email</FieldLabel>
                       <input
                         type="text"
                         name="email"
@@ -522,7 +524,7 @@ export default function SucursalesModal({ empresa, onClose }) {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Serie / prefijo visible</label>
+                      <FieldLabel help={FIELD_HELP.ncfSeries}>Serie / prefijo visible</FieldLabel>
                       <input
                         type="text"
                         name="ncf_series"
@@ -533,7 +535,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block text-sm font-semibold text-dark-light">Almacén</label>
+                      <FieldLabel help={FIELD_HELP.warehouse}>Almacén</FieldLabel>
                       <input
                         type="text"
                         name="warehouse"
@@ -558,7 +560,7 @@ export default function SucursalesModal({ empresa, onClose }) {
 
                     <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                       <div>
-                        <label className="mb-2 block text-sm font-semibold text-dark-light">Número inicial</label>
+                        <FieldLabel help={FIELD_HELP.sequenceStart}>Número inicial</FieldLabel>
                         <input
                           type="text"
                           inputMode="numeric"
@@ -570,7 +572,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-sm font-semibold text-dark-light">Último usado</label>
+                        <FieldLabel help={FIELD_HELP.sequenceCurrent}>Último usado</FieldLabel>
                         <input
                           type="text"
                           inputMode="numeric"
@@ -582,7 +584,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-sm font-semibold text-dark-light">Límite final</label>
+                        <FieldLabel help={FIELD_HELP.sequenceEnd}>Límite final</FieldLabel>
                         <input
                           type="text"
                           inputMode="numeric"
@@ -594,7 +596,7 @@ export default function SucursalesModal({ empresa, onClose }) {
                         />
                       </div>
                       <div>
-                        <label className="mb-2 block text-sm font-semibold text-dark-light">Vencimiento</label>
+                        <FieldLabel help={FIELD_HELP.sequenceExpiry}>Vencimiento</FieldLabel>
                         <input
                           type="date"
                           name="sequence_expiry_date"
@@ -615,7 +617,12 @@ export default function SucursalesModal({ empresa, onClose }) {
                         onChange={handleInputChange}
                         className="h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
                       />
-                      <span className="text-sm font-semibold text-dark-light">Sucursal principal</span>
+                      <span className="text-sm font-semibold text-dark-light">
+                        Sucursal principal
+                        <span className="ml-1.5 inline-flex align-middle">
+                          <FieldHelpIcon help={FIELD_HELP.mainBranch} />
+                        </span>
+                      </span>
                     </label>
                     <label className="flex cursor-pointer items-center gap-2">
                       <input
@@ -625,7 +632,12 @@ export default function SucursalesModal({ empresa, onClose }) {
                         onChange={handleInputChange}
                         className="h-5 w-5 rounded border-2 border-secondary-300 text-primary-500 focus:ring-primary-500"
                       />
-                      <span className="text-sm font-semibold text-dark-light">Activa</span>
+                      <span className="text-sm font-semibold text-dark-light">
+                        Activa
+                        <span className="ml-1.5 inline-flex align-middle">
+                          <FieldHelpIcon help={FIELD_HELP.activeBranch} />
+                        </span>
+                      </span>
                     </label>
                   </div>
 

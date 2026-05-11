@@ -2,14 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 import { X, UserPlus, Trash2, Shield, Mail, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { API_URL } from '../../config/api'
+import FieldLabel from '../ui/FieldLabel'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { getEmailValidationMessage } from '../../utils/validators'
 
 export default function MiembrosModal({ isOpen, onClose, empresa }) {
   const [miembros, setMiembros] = useState([])
   const [isLoading, setIsLoading] = useState(false)
+  const [isInviting, setIsInviting] = useState(false)
   const [emailInvitar, setEmailInvitar] = useState('')
   const [inviteEmailError, setInviteEmailError] = useState('')
   const [rolInvitar, setRolInvitar] = useState('empleado')
+  const [inviteConfirmation, setInviteConfirmation] = useState(null)
 
   const cargarMiembros = useCallback(async () => {
     if (!empresa?.id) return
@@ -35,8 +39,7 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
     }
   }, [cargarMiembros, empresa?.id, isOpen])
 
-  const invitarMiembro = async (e) => {
-    e.preventDefault()
+  const invitarMiembro = async () => {
     if (!emailInvitar) { toast.error('Ingresa un email'); return }
     const emailError = getEmailValidationMessage(emailInvitar)
     if (emailError) {
@@ -46,6 +49,7 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
     }
 
     try {
+      setIsInviting(true)
       const token = localStorage.getItem('token')
       // Nuevo endpoint: /companies/:id/members/invite
       const response = await fetch(`${API_URL}/companies/${empresa.id}/members/invite`, {
@@ -60,11 +64,42 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
         setEmailInvitar('')
         setInviteEmailError('')
         setRolInvitar('empleado')
+        setInviteConfirmation(null)
         cargarMiembros()
       } else throw new Error(result.error)
     } catch (error) {
       toast.error(error.message || 'Error al invitar usuario')
+    } finally {
+      setIsInviting(false)
     }
+  }
+
+  const solicitarConfirmacionInvitacion = (e) => {
+    e.preventDefault()
+    if (!emailInvitar) { toast.error('Ingresa un email'); return }
+    const emailError = getEmailValidationMessage(emailInvitar)
+    if (emailError) {
+      setInviteEmailError(emailError)
+      toast.error(emailError)
+      return
+    }
+
+    setInviteConfirmation({
+      email: emailInvitar.trim(),
+      role: rolInvitar,
+    })
+  }
+
+  const getRoleLabel = (rol) => {
+    const labels = {
+      owner: 'Propietario',
+      admin: 'Admin',
+      contador: 'Contador',
+      cajero: 'Cajero',
+      vendedor: 'Vendedor',
+      empleado: 'Empleado',
+    }
+    return labels[rol] || rol
   }
 
   const cambiarRol = async (userId, nuevoRol) => {
@@ -135,8 +170,9 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
             <UserPlus className="h-5 w-5 mr-2 text-primary-500" />
             Invitar Usuario
           </h3>
-          <form onSubmit={invitarMiembro} className="flex gap-3">
+          <form onSubmit={solicitarConfirmacionInvitacion} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_auto] md:items-end">
             <div className="flex-1">
+              <FieldLabel help={FIELD_HELP.inviteEmail}>Email</FieldLabel>
               <input type="text" placeholder="Email del usuario..."
                 value={emailInvitar}
                 onChange={(e) => {
@@ -151,14 +187,17 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
                 className={`w-full px-4 py-3 border-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 ${inviteEmailError ? 'border-red-500' : 'border-secondary-300'}`} />
               {inviteEmailError ? <p className="mt-1 text-sm font-semibold text-red-600">{inviteEmailError}</p> : null}
             </div>
-            <select value={rolInvitar} onChange={(e) => setRolInvitar(e.target.value)}
-              className="px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold">
-              <option value="empleado">Empleado</option>
-              <option value="vendedor">Vendedor</option>
-              <option value="cajero">Cajero</option>
-              <option value="contador">Contador</option>
-              <option value="admin">Admin</option>
-            </select>
+            <div>
+              <FieldLabel help={FIELD_HELP.inviteRole}>Rol</FieldLabel>
+              <select value={rolInvitar} onChange={(e) => setRolInvitar(e.target.value)}
+                className="px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500 font-semibold">
+                <option value="empleado">Empleado</option>
+                <option value="vendedor">Vendedor</option>
+                <option value="cajero">Cajero</option>
+                <option value="contador">Contador</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
             <button type="submit" className="bg-primary-500 hover:bg-primary-600 text-dark-DEFAULT font-bold px-6 py-3 rounded-xl transition">
               Invitar
             </button>
@@ -231,6 +270,43 @@ export default function MiembrosModal({ isOpen, onClose, empresa }) {
           <p className="text-sm text-dark-light text-center">{miembros.length} miembro(s) en el equipo</p>
         </div>
       </div>
+
+      {inviteConfirmation ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-2xl border-2 border-primary-200 bg-white p-6 shadow-2xl">
+            <div className="mb-4">
+              <h3 className="text-xl font-bold text-dark-DEFAULT">Confirmar invitacion</h3>
+              <p className="mt-2 text-sm text-dark-light">
+                Se invitara a <span className="font-semibold text-dark-DEFAULT">{inviteConfirmation.email}</span> como{' '}
+                <span className="font-semibold text-dark-DEFAULT">{getRoleLabel(inviteConfirmation.role)}</span> en{' '}
+                <span className="font-semibold text-dark-DEFAULT">{empresa?.legal_name}</span>.
+              </p>
+              <p className="mt-2 text-sm text-dark-light">
+                Verifica que el rol sea correcto antes de continuar.
+              </p>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setInviteConfirmation(null)}
+                disabled={isInviting}
+                className="flex-1 rounded-xl border-2 border-secondary-300 px-4 py-3 font-semibold text-dark-DEFAULT transition hover:bg-secondary-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={invitarMiembro}
+                disabled={isInviting}
+                className="flex flex-1 items-center justify-center rounded-xl bg-primary-500 px-4 py-3 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isInviting ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Confirmar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

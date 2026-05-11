@@ -15,6 +15,8 @@ import {
   workspaceQueryKeys,
 } from '../../hooks/useWorkspaceQueries'
 import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
+import FieldLabel from '../ui/FieldLabel'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { calcDueDate, formatCurrency, todayISO } from '../../utils/formatters'
 import {
   buildInvoiceTermsText,
@@ -672,10 +674,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {/* branch_id en lugar de sucursal_id */}
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.branch} className="block text-sm font-semibold text-dark-light mb-2">
                       <Building2 className="inline h-4 w-4 mr-1" />
                       Sucursal <span className="text-red-500">*</span>
-                    </label>
+                    </FieldLabel>
                     <select name="branch_id" value={formData.branch_id} onChange={handleChange}
                       disabled={modo === 'ver'} required
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100">
@@ -691,10 +693,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                   {/* customer_id en lugar de cliente_id */}
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.customerName} className="block text-sm font-semibold text-dark-light mb-2">
                       <User className="inline h-4 w-4 mr-1" />
                       Cliente <span className="text-red-500">*</span>
-                    </label>
+                    </FieldLabel>
                     <select name="customer_id" value={formData.customer_id} onChange={handleChange}
                       disabled={modo === 'ver'} required
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100">
@@ -708,10 +710,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                   {/* issue_date en lugar de fecha_emision */}
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.issueDate} className="block text-sm font-semibold text-dark-light mb-2">
                       <Calendar className="inline h-4 w-4 mr-1" />
                       Fecha Emisión <span className="text-red-500">*</span>
-                    </label>
+                    </FieldLabel>
                     <input type="date" name="issue_date" value={formData.issue_date} onChange={handleChange}
                       disabled={modo === 'ver'} required
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100" />
@@ -720,10 +722,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.currency} className="block text-sm font-semibold text-dark-light mb-2">
                       <Percent className="inline h-4 w-4 mr-1" />
                       Moneda de facturacion
-                    </label>
+                    </FieldLabel>
                     <select
                       name="currency"
                       value={formData.currency}
@@ -740,10 +742,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.retentionRate} className="block text-sm font-semibold text-dark-light mb-2">
                       <Percent className="inline h-4 w-4 mr-1" />
                       Retencion (%)
-                    </label>
+                    </FieldLabel>
                     <input
                       type="number"
                       name="retention_rate"
@@ -760,10 +762,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.paymentCondition} className="block text-sm font-semibold text-dark-light mb-2">
                       <Calendar className="inline h-4 w-4 mr-1" />
                       Condicion de pago
-                    </label>
+                    </FieldLabel>
                     <select
                       value={paymentTermPreset}
                       onChange={(event) => {
@@ -784,10 +786,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.exactPaymentDays} className="block text-sm font-semibold text-dark-light mb-2">
                       <Calendar className="inline h-4 w-4 mr-1" />
                       Dias exactos de pago
-                    </label>
+                    </FieldLabel>
                     <input
                       type="number"
                       name="payment_terms_days"
@@ -803,20 +805,20 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.dueDate} className="block text-sm font-semibold text-dark-light mb-2">
                       <Calendar className="inline h-4 w-4 mr-1" />
                       Fecha Vencimiento
-                    </label>
+                    </FieldLabel>
                     <input type="date" name="due_date" value={formData.due_date} onChange={handleChange}
                       disabled={modo === 'ver'}
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100" />
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.overduePolicy} className="block text-sm font-semibold text-dark-light mb-2">
                       <FileText className="inline h-4 w-4 mr-1" />
                       Al vencerse la factura
-                    </label>
+                    </FieldLabel>
                     <select
                       name="overdue_policy"
                       value={formData.overdue_policy}
@@ -839,10 +841,10 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* discount_percent en lugar de descuento_porcentaje */}
                   <div>
-                    <label className="block text-sm font-semibold text-dark-light mb-2">
+                    <FieldLabel help={FIELD_HELP.globalDiscount} className="block text-sm font-semibold text-dark-light mb-2">
                       <Percent className="inline h-4 w-4 mr-1" />
                       Descuento General (%)
-                    </label>
+                    </FieldLabel>
                     <input type="number" name="discount_percent" value={formData.discount_percent}
                       onChange={handleChange} disabled={modo === 'ver'} min="0" max="100" step="0.01"
                       className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 disabled:bg-gray-100" />
@@ -864,9 +866,9 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                       {/* product_id en lugar de producto_id */}
                       <div className="md:col-span-5 relative">
-                        <label className="block text-sm font-semibold text-dark-light mb-2">
+                        <FieldLabel help={FIELD_HELP.product} className="block text-sm font-semibold text-dark-light mb-2">
                           Producto <span className="text-red-500">*</span>
-                        </label>
+                        </FieldLabel>
                         <div className="relative">
                           <input type="text" value={searchProducto}
                             onChange={(e) => handleSearchProductoChange(e.target.value)}
@@ -906,9 +908,9 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                       {/* quantity en lugar de cantidad */}
                       <div className="md:col-span-3">
-                        <label className="block text-sm font-semibold text-dark-light mb-2">
+                        <FieldLabel help={FIELD_HELP.quantity} className="block text-sm font-semibold text-dark-light mb-2">
                           Cantidad <span className="text-red-500">*</span>
-                        </label>
+                        </FieldLabel>
                         <input type="number" name="quantity" value={itemTemp.quantity}
                           onChange={handleItemTempChange} min="0.01" step="0.01"
                           className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
@@ -916,7 +918,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                       {/* discount_percent en lugar de descuento_porcentaje */}
                       <div className="md:col-span-2">
-                        <label className="block text-sm font-semibold text-dark-light mb-2">Desc. (%)</label>
+                        <FieldLabel help={FIELD_HELP.lineDiscount} className="block text-sm font-semibold text-dark-light mb-2">Desc. (%)</FieldLabel>
                         <input type="number" name="discount_percent" value={itemTemp.discount_percent}
                           onChange={handleItemTempChange} min="0" max="100" step="0.01"
                           className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
@@ -1069,17 +1071,17 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                 {modo === 'crear' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <FieldLabel help={FIELD_HELP.notes} className="block text-sm font-semibold text-dark-light mb-2">
                         <FileText className="inline h-4 w-4 mr-1" />Notas
-                      </label>
+                      </FieldLabel>
                       <textarea name="notes" value={formData.notes} onChange={handleChange} rows={3}
                         placeholder="Gracias por su compra..."
                         className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
                     </div>
                     <div>
-                      <label className="block text-sm font-semibold text-dark-light mb-2">
+                      <FieldLabel help={FIELD_HELP.additionalTerms} className="block text-sm font-semibold text-dark-light mb-2">
                         <FileText className="inline h-4 w-4 mr-1" />Condiciones adicionales
-                      </label>
+                      </FieldLabel>
                       <textarea name="terms_additional" value={formData.terms_additional} onChange={handleChange} rows={3}
                         placeholder="Ejemplo: después del vencimiento no se aceptan ajustes sin aprobación."
                         className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
@@ -1246,7 +1248,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                         <div className="space-y-4">
                           <div className="grid gap-4 md:grid-cols-3">
                             <div>
-                              <label className="mb-2 block text-sm font-semibold text-dark-light">Tipo</label>
+                              <FieldLabel help={FIELD_HELP.adjustmentType}>Tipo</FieldLabel>
                               <select
                                 name="note_type"
                                 value={creditNoteForm.note_type}
@@ -1258,7 +1260,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                               </select>
                             </div>
                             <div>
-                              <label className="mb-2 block text-sm font-semibold text-dark-light">Monto</label>
+                              <FieldLabel help={FIELD_HELP.adjustmentAmount}>Monto</FieldLabel>
                               <input
                                 type="number"
                                 name="amount"
@@ -1272,7 +1274,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                               />
                             </div>
                             <div>
-                              <label className="mb-2 block text-sm font-semibold text-dark-light">Motivo</label>
+                              <FieldLabel help={FIELD_HELP.adjustmentReason}>Motivo</FieldLabel>
                               <select
                                 name="reason"
                                 value={creditNoteForm.reason}
@@ -1295,7 +1297,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                           </div>
 
                           <div>
-                            <label className="mb-2 block text-sm font-semibold text-dark-light">Descripcion</label>
+                            <FieldLabel help={FIELD_HELP.adjustmentDescription}>Descripcion</FieldLabel>
                             <textarea
                               name="description"
                               rows={3}
@@ -1353,13 +1355,13 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
                     {currentFactura.notes && (
                       <div>
-                        <label className="block text-sm font-semibold text-dark-light mb-2">Notas:</label>
+                        <FieldLabel help={FIELD_HELP.notes} className="block text-sm font-semibold text-dark-light mb-2">Notas:</FieldLabel>
                         <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{currentFactura.notes}</p>
                       </div>
                     )}
                     {currentFactura.terms && (
                       <div>
-                        <label className="block text-sm font-semibold text-dark-light mb-2">Términos y condiciones:</label>
+                        <FieldLabel help={FIELD_HELP.additionalTerms} className="block text-sm font-semibold text-dark-light mb-2">Términos y condiciones:</FieldLabel>
                         <p className="text-dark-DEFAULT bg-secondary-100 p-3 rounded-lg">{currentFactura.terms}</p>
                       </div>
                     )}

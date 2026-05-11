@@ -3,7 +3,9 @@ import { Banknote, Calendar, FileText, Save, User, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 import { pagosApi } from '../../hooks/useApi'
+import FieldLabel from '../ui/FieldLabel'
 import { getInvoiceEmailErrorMessage } from '../../utils/emailDelivery'
+import { FIELD_HELP } from '../../utils/fieldHelpText'
 import { formatCurrency, formatDate, formatPaymentMethod, todayISO } from '../../utils/formatters'
 import { formatMoneyInput } from '../../utils/inputFormatters'
 import { validatePaymentForm } from '../../utils/validators'
@@ -36,13 +38,10 @@ export default function PaymentModal({
   const [loading, setLoading] = useState(false)
   const [formData, setFormData] = useState(buildFormState(defaultInvoice || availableReceivables[0]))
 
-  const defaultInvoiceId = defaultInvoice ? String(defaultInvoice.id) : ''
-  const firstReceivableId = availableReceivables[0] ? String(availableReceivables[0].id) : ''
-
   useEffect(() => {
     const initialInvoice = defaultInvoice || availableReceivables[0] || null
     setFormData(buildFormState(initialInvoice))
-  }, [defaultInvoiceId, firstReceivableId])
+  }, [availableReceivables, defaultInvoice])
 
   const selectedReceivable = availableReceivables.find(
     (invoice) => String(invoice.id) === formData.invoice_id
@@ -166,9 +165,9 @@ export default function PaymentModal({
           ) : (
             <div className="space-y-6">
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">
+                <FieldLabel help={FIELD_HELP.invoice}>
                   Factura pendiente
-                </label>
+                </FieldLabel>
                 <select
                   name="invoice_id"
                   value={formData.invoice_id}
@@ -234,9 +233,9 @@ export default function PaymentModal({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">
+                  <FieldLabel help={FIELD_HELP.paymentAmount}>
                     Monto a aplicar
-                  </label>
+                  </FieldLabel>
                   <input
                     type="text"
                     name="amount"
@@ -254,9 +253,9 @@ export default function PaymentModal({
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">
+                  <FieldLabel help={FIELD_HELP.paymentMethod}>
                     Metodo de pago
-                  </label>
+                  </FieldLabel>
                   <select
                     name="payment_method"
                     value={formData.payment_method}
@@ -274,9 +273,9 @@ export default function PaymentModal({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">
+                  <FieldLabel help={FIELD_HELP.paymentDate}>
                     Fecha del pago
-                  </label>
+                  </FieldLabel>
                   <input
                     type="date"
                     name="payment_date"
@@ -288,9 +287,9 @@ export default function PaymentModal({
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-semibold text-dark-light">
+                  <FieldLabel help={FIELD_HELP.reference}>
                     Referencia
-                  </label>
+                  </FieldLabel>
                   <input
                     type="text"
                     name="payment_reference"
@@ -303,9 +302,9 @@ export default function PaymentModal({
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-semibold text-dark-light">
+                <FieldLabel help={FIELD_HELP.notes}>
                   Notas
-                </label>
+                </FieldLabel>
                 <textarea
                   name="notes"
                   value={formData.notes}

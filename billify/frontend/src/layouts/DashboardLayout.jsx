@@ -173,7 +173,7 @@ export default function DashboardLayout() {
           }),
         }))
         .filter((section) => section.items.length > 0),
-    [canAccessModule, hasCompanyAdminAccess, isSuperAdmin, needsCompanyOnboarding]
+    [canAccessModule, hasCompanyAdminAccess, isSuperAdmin, navigationSections, needsCompanyOnboarding]
   )
 
   const currentMeta = routeMeta[currentSegment] || routeMeta.dashboard
