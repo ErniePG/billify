@@ -467,6 +467,10 @@ CREATE INDEX IF NOT EXISTS idx_branches_active ON public.branches(is_active);
 CREATE INDEX IF NOT EXISTS idx_customers_company ON public.customers(company_id);
 CREATE INDEX IF NOT EXISTS idx_customers_id_number ON public.customers(id_number);
 CREATE INDEX IF NOT EXISTS idx_customers_active ON public.customers(is_active);
+CREATE INDEX IF NOT EXISTS idx_categories_company ON public.categories(company_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_unique_name_company
+    ON public.categories (LOWER(name), COALESCE(company_id, 0))
+    WHERE is_active = TRUE;
 CREATE INDEX IF NOT EXISTS idx_products_company ON public.products(company_id);
 CREATE INDEX IF NOT EXISTS idx_products_branch ON public.products(branch_id);
 CREATE INDEX IF NOT EXISTS idx_products_company_branch ON public.products(company_id, branch_id);

@@ -237,8 +237,31 @@ export const productosApi = {
     return apiFetch(url, { headers: getHeaders() })
   },
 
-  getCategories: () =>
-    apiFetch(`${API_URL}/categories`, { headers: getHeaders() }),
+  getCategories: (companyId) => {
+    const params = new URLSearchParams()
+    if (companyId) params.set('company_id', companyId)
+    return apiFetch(`${API_URL}/categories${params.toString() ? `?${params.toString()}` : ''}`, { headers: getHeaders() })
+  },
+
+  createCategory: (data) =>
+    apiFetch(`${API_URL}/categories`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  updateCategory: (id, data) =>
+    apiFetch(`${API_URL}/categories/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  deleteCategory: (id) =>
+    apiFetch(`${API_URL}/categories/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    }),
 
   /** Sube imagen de producto al bucket 'productos' */
   uploadImage: (file) => {

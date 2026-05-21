@@ -217,7 +217,7 @@ export const useProductsWorkspaceQuery = (companyId) => {
     queryFn: async () => {
       const [productsResult, categoriesResult, statsResult, branchesResult] = await Promise.all([
         productosApi.getAll(normalizedCompanyId),
-        productosApi.getCategories(),
+        productosApi.getCategories(normalizedCompanyId),
         productosApi.getStats(normalizedCompanyId),
         sucursalesApi.getByCompany(normalizedCompanyId),
       ])
@@ -399,6 +399,7 @@ export const invalidateProductWorkspace = async (queryClient, companyId) => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.dashboard(normalizedCompanyId) }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.products.company(normalizedCompanyId) }),
+    queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.products.categories }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.invoices.catalogs(normalizedCompanyId) }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.reports.company(normalizedCompanyId) }),
   ])

@@ -146,13 +146,68 @@ class ProductModel:
         }
 
     def get_all_categories(self):
-        """Retorna todas las categorías activas."""
+        """Retorna todas las categorías globales activas."""
         result = self.supabase.table('categories') \
             .select('*') \
+            .is_('company_id', 'null') \
             .eq('is_active', True) \
             .order('name') \
             .execute()
         return result.data or []
+
+    def get_categories_for_company(self, company_id):
+        """Retorna categorías globales y categorías propias de la empresa."""
+        result = self.supabase.table('categories') \
+            .select('*') \
+            .eq('is_active', True) \
+            .or_(f'company_id.is.null,company_id.eq.{company_id}') \
+            .order('name') \
+            .execute()
+        return result.data or []
+
+    def get_category_by_id(self, category_id):
+        """Retorna una categoría por ID."""
+        result = self.supabase.table('categories') \
+            .select('*') \
+            .eq('id', category_id) \
+            .single() \
+            .execute()
+        return result.data
+
+    def create_category(self, data):
+        """Crea una categoría de empresa."""
+        result = self.supabase.table('categories') \
+            .insert(data) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def update_category(self, category_id, data):
+        """Actualiza una categoría de empresa."""
+        allowed = ['name', 'description', 'is_active']
+        update_data = {key: value for key, value in data.items() if key in allowed}
+        if not update_data:
+            raise ValueError('No valid fields to update')
+
+        result = self.supabase.table('categories') \
+            .update(update_data) \
+            .eq('id', category_id) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def category_name_exists(self, company_id, name, exclude_category_id=None):
+        """Valida duplicados contra categorías globales y propias de la empresa."""
+        normalized_name = str(name or '').strip().lower()
+        if not normalized_name:
+            return False
+
+        categories = self.get_categories_for_company(company_id)
+        for category in categories:
+            if exclude_category_id is not None and int(category['id']) == int(exclude_category_id):
+                continue
+            if str(category.get('name') or '').strip().lower() == normalized_name:
+                return True
+
+        return False
 
 
 # ============================================================
@@ -368,6 +423,70 @@ class ProductController:
             self._ensure_branch_belongs_to_company(company_id, branch_id)
         return self.model.get_stats(company_id, branch_id)
 
+    def list_categories(self, user, company_id=None):
+        """Lista categorías globales o categorías disponibles para una empresa."""
+        if company_id:
+            self._ensure_read_access(user, company_id)
+            return self.model.get_categories_for_company(company_id)
+
+        return self.model.get_all_categories()
+
+    def create_category(self, user, data):
+        """Crea una categoría propia de la empresa."""
+        company_id = data.get('company_id')
+        name = str(data.get('name') or '').strip()
+        description = str(data.get('description') or '').strip()
+
+        if not company_id:
+            raise ValueError('company_id is required')
+        if not name:
+            raise ValueError('Category name is required')
+
+        self._ensure_write_access(user, company_id)
+        if self.model.category_name_exists(company_id, name):
+            raise ValueError('A category with this name already exists')
+
+        return self.model.create_category({
+            'company_id': company_id,
+            'name': name,
+            'description': description,
+            'is_active': True,
+        })
+
+    def update_category(self, user, category_id, data):
+        """Actualiza una categoría propia de la empresa."""
+        category = self.model.get_category_by_id(category_id)
+        if not category or not category.get('is_active', True):
+            raise ValueError('Category not found')
+        if not category.get('company_id'):
+            raise ValueError('Default categories cannot be edited')
+
+        company_id = category['company_id']
+        self._ensure_write_access(user, company_id)
+
+        name = str(data.get('name', category.get('name') or '') or '').strip()
+        description = str(data.get('description', category.get('description') or '') or '').strip()
+        if not name:
+            raise ValueError('Category name is required')
+        if self.model.category_name_exists(company_id, name, exclude_category_id=category_id):
+            raise ValueError('A category with this name already exists')
+
+        return self.model.update_category(category_id, {
+            'name': name,
+            'description': description,
+        })
+
+    def delete_category(self, user, category_id):
+        """Desactiva una categoría propia de la empresa."""
+        category = self.model.get_category_by_id(category_id)
+        if not category or not category.get('is_active', True):
+            raise ValueError('Category not found')
+        if not category.get('company_id'):
+            raise ValueError('Default categories cannot be deleted')
+
+        self._ensure_write_access(user, category['company_id'])
+        return self.model.update_category(category_id, {'is_active': False})
+
 
 # ============================================================
 # RUTAS HTTP
@@ -511,13 +630,82 @@ def upload_image():
 @products_bp.route('/categories', methods=['GET'])
 @token_required
 def list_categories():
-    """GET /api/categories — Lista todas las categorías activas."""
+    """GET /api/categories?company_id=X — Lista categorías activas."""
     try:
-        model = ProductModel()
-        categories = model.get_all_categories()
+        controller = ProductController()
+        categories = controller.list_categories(
+            request.user,
+            company_id=request.args.get('company_id', type=int),
+        )
         return jsonify({'success': True, 'data': categories}), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
     except Exception as e:
         log_exception('Error list_categories', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/categories', methods=['POST'])
+@token_required
+def create_category():
+    """POST /api/categories — Crea una categoría de empresa."""
+    try:
+        controller = ProductController()
+        category = controller.create_category(request.user, request.get_json() or {})
+        return jsonify({
+            'success': True,
+            'message': 'Category created successfully',
+            'data': category,
+        }), 201
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        status = 409 if 'already exists' in str(e) else 400
+        return jsonify({'success': False, 'error': str(e)}), status
+    except Exception as e:
+        log_exception('Error create_category', e, include_traceback=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/categories/<int:category_id>', methods=['PUT'])
+@token_required
+def update_category(category_id):
+    """PUT /api/categories/:id — Actualiza una categoría de empresa."""
+    try:
+        controller = ProductController()
+        category = controller.update_category(request.user, category_id, request.get_json() or {})
+        return jsonify({
+            'success': True,
+            'message': 'Category updated successfully',
+            'data': category,
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        status = 409 if 'already exists' in str(e) else 400
+        return jsonify({'success': False, 'error': str(e)}), status
+    except Exception as e:
+        log_exception('Error update_category', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/categories/<int:category_id>', methods=['DELETE'])
+@token_required
+def delete_category(category_id):
+    """DELETE /api/categories/:id — Desactiva una categoría de empresa."""
+    try:
+        controller = ProductController()
+        controller.delete_category(request.user, category_id)
+        return jsonify({
+            'success': True,
+            'message': 'Category deactivated successfully',
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        log_exception('Error delete_category', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 

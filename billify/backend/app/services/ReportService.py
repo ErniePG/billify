@@ -10,10 +10,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
+from xml.sax.saxutils import escape
 
 from postgrest.exceptions import APIError
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter
+from reportlab.lib.pagesizes import landscape, letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -236,6 +237,48 @@ class ReportExportService:
             return f'{float(value):.2f}'
         return str(value)
 
+    def _pdf_text(self, value: Any) -> str:
+        """
+        Escapa texto para celdas Paragraph y permite saltos de linea limpios.
+        """
+        return escape(self._value_as_text(value)).replace('\n', '<br/>')
+
+    def _pdf_paragraph(self, value: Any, style: ParagraphStyle) -> Paragraph:
+        return Paragraph(self._pdf_text(value), style)
+
+    def _pdf_column_widths(
+        self,
+        columns: list[dict[str, str]],
+        rows: list[dict[str, Any]],
+        available_width: float,
+    ) -> list[float]:
+        """
+        Distribuye ancho segun contenido para evitar columnas iguales demasiado estrechas.
+        """
+        if not columns:
+            return []
+
+        text_like_tokens = ('name', 'description', 'reference', 'customer', 'product', 'branch')
+        compact_tokens = ('date', 'currency', 'rate', 'quantity', 'status')
+        sample_rows = rows[:30]
+        weights: list[float] = []
+
+        for column in columns:
+            key = column.get('key', '')
+            label = self.COLUMN_LABELS.get(key, column.get('label', ''))
+            sample_values = [label, *[self._value_as_text(row.get(key)) for row in sample_rows]]
+            max_length = max((len(value) for value in sample_values if value is not None), default=8)
+            if any(token in key for token in text_like_tokens):
+                weight = min(max(max_length / 9, 1.25), 2.6)
+            elif any(token in key for token in compact_tokens):
+                weight = min(max(max_length / 10, 0.85), 1.35)
+            else:
+                weight = min(max(max_length / 8, 1.0), 1.7)
+            weights.append(weight)
+
+        total_weight = sum(weights) or 1
+        return [(available_width * weight) / total_weight for weight in weights]
+
     def _file_basename(self, report: dict[str, Any]) -> str:
         file_name = report.get('file_name')
         if file_name:
@@ -427,7 +470,7 @@ class ReportExportService:
             header_cell = sheet.cell(row=header_row, column=column_index, value=label)
             header_cell.fill = primary_fill
             header_cell.font = Font(bold=True, color='202020')
-            header_cell.alignment = Alignment(horizontal='center', vertical='center')
+            header_cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
             header_cell.border = thin_border
 
         data_row_start = header_row + 1
@@ -441,7 +484,7 @@ class ReportExportService:
                 )
                 cell.fill = row_fill
                 cell.border = thin_border
-                cell.alignment = Alignment(vertical='top')
+                cell.alignment = Alignment(vertical='top', wrap_text=True)
 
         sheet.freeze_panes = f'A{data_row_start}'
         if columns:
@@ -456,7 +499,7 @@ class ReportExportService:
             for cell in sheet[column_letter]:
                 if cell.value is not None:
                     max_length = max(max_length, len(str(cell.value)))
-            sheet.column_dimensions[column_letter].width = min(max_length + 2, 32)
+            sheet.column_dimensions[column_letter].width = min(max_length + 2, 42)
 
         workbook.save(buffer)
         buffer.seek(0)
@@ -513,11 +556,11 @@ class ReportExportService:
 
         document = SimpleDocTemplate(
             buffer,
-            pagesize=letter,
-            leftMargin=0.7 * inch,
-            rightMargin=0.7 * inch,
-            topMargin=0.7 * inch,
-            bottomMargin=0.7 * inch,
+            pagesize=landscape(letter),
+            leftMargin=0.45 * inch,
+            rightMargin=0.45 * inch,
+            topMargin=0.55 * inch,
+            bottomMargin=0.55 * inch,
             title=self._display_report_name(report),
             author='Billify',
         )
@@ -563,6 +606,25 @@ class ReportExportService:
             parent=title_style,
             alignment=2,
             spaceAfter=6,
+        )
+        table_header_style = ParagraphStyle(
+            'billify-table-header',
+            parent=styles['BodyText'],
+            fontName='Helvetica-Bold',
+            fontSize=6.8 if len(columns) > 8 else 7.5,
+            leading=7.8 if len(columns) > 8 else 8.6,
+            textColor=self.PDF_DARK,
+            wordWrap='CJK',
+            alignment=1,
+        )
+        table_cell_style = ParagraphStyle(
+            'billify-table-cell',
+            parent=styles['BodyText'],
+            fontName='Helvetica',
+            fontSize=6.6 if len(columns) > 8 else 7.3,
+            leading=7.7 if len(columns) > 8 else 8.5,
+            textColor=self.PDF_DARK,
+            wordWrap='CJK',
         )
 
         company = self._get_company_branding(report)
@@ -635,26 +697,31 @@ class ReportExportService:
             story.extend([summary_table, Spacer(1, 0.2 * inch)])
 
         if columns and rows:
-            table_rows = [self._display_column_labels(columns)]
+            table_rows = [[self._pdf_paragraph(label, table_header_style) for label in self._display_column_labels(columns)]]
             for row in rows:
-                table_rows.append([self._value_as_text(row.get(column['key'])) for column in columns])
+                table_rows.append([
+                    self._pdf_paragraph(row.get(column['key']), table_cell_style)
+                    for column in columns
+                ])
 
             column_count = max(len(columns), 1)
-            available_width = 7.0 * inch
-            col_width = available_width / column_count
-            table = Table(table_rows, colWidths=[col_width] * column_count, repeatRows=1)
+            available_width = document.width
+            col_widths = self._pdf_column_widths(columns, rows, available_width)
+            table = Table(table_rows, colWidths=col_widths, repeatRows=1)
             table.setStyle(
                 TableStyle(
                     [
                         ('BACKGROUND', (0, 0), (-1, 0), self.PDF_PRIMARY),
                         ('TEXTCOLOR', (0, 0), (-1, 0), self.PDF_DARK),
                         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                        ('FONTSIZE', (0, 0), (-1, -1), 8),
                         ('GRID', (0, 0), (-1, -1), 0.35, self.PDF_BORDER),
                         ('BACKGROUND', (0, 1), (-1, -1), colors.white),
                         ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, self.PDF_LIGHT]),
                         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-                        ('PADDING', (0, 0), (-1, -1), 5),
+                        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+                        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+                        ('TOPPADDING', (0, 0), (-1, -1), 4),
+                        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
                     ]
                 )
             )

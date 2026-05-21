@@ -27,6 +27,10 @@ const EMPTY_PRODUCT_STATS = {
   valor_total: 0,
   stock_bajo: 0,
 }
+const EMPTY_CATEGORY_FORM = {
+  name: '',
+  description: '',
+}
 
 const buildEmptyForm = (defaultTaxRate = 18) => ({
   branch_id: '',
@@ -51,6 +55,9 @@ export default function ProductosPage() {
   const [uploadingImage, setUploadingImage] = useState(false)
   const [submittingProduct, setSubmittingProduct] = useState(false)
   const [selectedBranchId, setSelectedBranchId] = useState('')
+  const [categoryForm, setCategoryForm] = useState(EMPTY_CATEGORY_FORM)
+  const [categoryEditing, setCategoryEditing] = useState(null)
+  const [submittingCategory, setSubmittingCategory] = useState(false)
 
   // FormData con los nuevos nombres de columna
   const { companySettings } = useCompanySettings(empresaSeleccionada)
@@ -67,6 +74,14 @@ export default function ProductosPage() {
   const productos = productsWorkspace?.products ?? EMPTY_PRODUCTS
   const categorias = productsWorkspace?.categories ?? EMPTY_CATEGORIES
   const sucursales = productsWorkspace?.branches ?? EMPTY_BRANCHES
+  const predefinedCategories = useMemo(
+    () => categorias.filter((categoria) => !categoria.company_id),
+    [categorias]
+  )
+  const customCategories = useMemo(
+    () => categorias.filter((categoria) => categoria.company_id),
+    [categorias]
+  )
 
   useEffect(() => {
     if (!error) return
@@ -89,6 +104,10 @@ export default function ProductosPage() {
       return String((principal || sucursales[0]).id)
     })
   }, [sucursales])
+
+  useEffect(() => {
+    resetCategoryForm()
+  }, [empresaSeleccionada])
 
   const abrirModal = (producto = null) => {
     if (!empresaSeleccionada) { toast.error('Selecciona una empresa primero'); return }
@@ -139,6 +158,87 @@ export default function ProductosPage() {
       ...prev,
       [name]: type === 'checkbox' ? checked : value
     }))
+  }
+
+  const resetCategoryForm = () => {
+    setCategoryForm(EMPTY_CATEGORY_FORM)
+    setCategoryEditing(null)
+  }
+
+  const handleCategoryFormChange = (event) => {
+    const { name, value } = event.target
+    setCategoryForm((current) => ({
+      ...current,
+      [name]: value,
+    }))
+  }
+
+  const handleSubmitCategory = async (event) => {
+    event.preventDefault()
+    if (!empresaSeleccionada) {
+      toast.error('Selecciona una empresa primero')
+      return
+    }
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede gestionar categorias en esta empresa')
+      return
+    }
+    if (!categoryForm.name.trim()) {
+      toast.error('Escribe el nombre de la categoria')
+      return
+    }
+
+    setSubmittingCategory(true)
+    try {
+      const payload = {
+        company_id: empresaSeleccionada,
+        name: categoryForm.name.trim(),
+        description: categoryForm.description.trim(),
+      }
+      const result = categoryEditing
+        ? await productosApi.updateCategory(categoryEditing.id, payload)
+        : await productosApi.createCategory(payload)
+
+      if (!result.success) throw new Error(result.error)
+
+      toast.success(categoryEditing ? 'Categoria actualizada' : 'Categoria creada')
+      resetCategoryForm()
+      await invalidateProductWorkspace(queryClient, empresaSeleccionada)
+    } catch (error) {
+      toast.error(sanitizeApiErrorMessage(error.message) || 'Error al guardar categoria')
+    } finally {
+      setSubmittingCategory(false)
+    }
+  }
+
+  const handleEditCategory = (category) => {
+    setCategoryEditing(category)
+    setCategoryForm({
+      name: category.name || '',
+      description: category.description || '',
+    })
+  }
+
+  const handleDeleteCategory = async (category) => {
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede eliminar categorias en esta empresa')
+      return
+    }
+    if (!confirm('Seguro de eliminar esta categoria?')) return
+
+    setSubmittingCategory(true)
+    try {
+      const result = await productosApi.deleteCategory(category.id)
+      if (!result.success) throw new Error(result.error)
+
+      if (categoryEditing?.id === category.id) resetCategoryForm()
+      toast.success('Categoria eliminada')
+      await invalidateProductWorkspace(queryClient, empresaSeleccionada)
+    } catch (error) {
+      toast.error(sanitizeApiErrorMessage(error.message) || 'Error al eliminar categoria')
+    } finally {
+      setSubmittingCategory(false)
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -371,6 +471,116 @@ export default function ProductosPage() {
               <p className="mt-1">
                 En <span className="font-semibold">{empresaActiva?.legal_name || 'esta empresa'}</span> tu rol actual puede consultar el catálogo, pero solo owner o admin pueden crear, editar o eliminar productos.
               </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {empresaSeleccionada ? (
+        <div className="bg-white rounded-xl shadow-md border-2 border-primary-500/20 p-6">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Categorias de productos</p>
+              <h2 className="mt-2 text-xl font-bold text-dark-DEFAULT">Catalogo propio</h2>
+              <p className="mt-2 text-sm leading-6 text-dark-light">
+                Las categorias predefinidas siguen disponibles, y Aqui puedes crear las categorias particulares de esta empresa.
+              </p>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                {predefinedCategories.slice(0, 6).map((category) => (
+                  <span key={category.id} className="rounded-full border border-secondary-300 bg-secondary-50 px-3 py-1 text-xs font-bold text-dark-light">
+                    {category.name}
+                  </span>
+                ))}
+                {predefinedCategories.length > 6 ? (
+                  <span className="rounded-full border border-secondary-300 px-3 py-1 text-xs font-bold text-dark-light">
+                    +{predefinedCategories.length - 6}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-primary-500/15 bg-primary-50/60 p-4">
+              <form onSubmit={handleSubmitCategory} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <input
+                  type="text"
+                  name="name"
+                  value={categoryForm.name}
+                  onChange={handleCategoryFormChange}
+                  placeholder="Nombre de categoria"
+                  disabled={!canManageProducts || submittingCategory}
+                  className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100"
+                />
+                <input
+                  type="text"
+                  name="description"
+                  value={categoryForm.description}
+                  onChange={handleCategoryFormChange}
+                  placeholder="Descripcion"
+                  disabled={!canManageProducts || submittingCategory}
+                  className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100"
+                />
+                <div className="flex gap-2">
+                  {categoryEditing ? (
+                    <button
+                      type="button"
+                      onClick={resetCategoryForm}
+                      disabled={submittingCategory}
+                      className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-secondary-300 text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT disabled:cursor-not-allowed disabled:opacity-50"
+                      title="Cancelar edicion"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    disabled={!canManageProducts || submittingCategory}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl bg-primary-500 px-4 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {submittingCategory ? <Loader2 className="h-5 w-5 animate-spin" /> : categoryEditing ? <Save className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+                    <span>{categoryEditing ? 'Guardar' : 'Agregar'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="mt-4 space-y-2">
+                {customCategories.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-primary-500/25 bg-white px-4 py-3 text-sm font-semibold text-dark-light">
+                    Esta empresa todavia no tiene categorias propias.
+                  </p>
+                ) : (
+                  customCategories.map((category) => (
+                    <div key={category.id} className="flex flex-col gap-3 rounded-xl border border-primary-500/15 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="font-bold text-dark-DEFAULT">{category.name}</p>
+                        {category.description ? <p className="text-sm text-dark-light">{category.description}</p> : null}
+                      </div>
+                      {canManageProducts ? (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleEditCategory(category)}
+                            disabled={submittingCategory}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent-light text-dark-DEFAULT transition hover:bg-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+                            title="Editar categoria"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(category)}
+                            disabled={submittingCategory}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-red-500 text-white transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                            title="Eliminar categoria"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>
