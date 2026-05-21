@@ -126,7 +126,7 @@ export const isValidQuantity = (quantity) => {
 
 export const isValidTaxRate = (taxRate) => {
   const val = parseFloat(taxRate)
-  return !isNaN(val) && val >= 0 && val <= 100
+  return !isNaN(val) && [16, 18].includes(val)
 }
 
 // ============================================================
@@ -212,12 +212,25 @@ export const validateProductForm = (data) => {
     errors.price = priceError
   }
 
+  const costError = getMoneyValidationMessage(data.cost, {
+    label: 'El costo',
+    required: false,
+    allowEmpty: true,
+  })
+  if (costError) {
+    errors.cost = costError
+  }
+
+  if (Number(data.cost || 0) > Number(data.price || 0)) {
+    errors.cost = 'El costo no puede ser mayor que el precio'
+  }
+
   if (!['producto', 'servicio'].includes(data.type)) {
     errors.type = 'Invalid product type'
   }
 
   if (data.tax_rate !== undefined && !isValidTaxRate(data.tax_rate)) {
-    errors.tax_rate = 'Tax rate must be between 0 and 100'
+    errors.tax_rate = 'Tax rate must be 16 or 18'
   }
 
   return {

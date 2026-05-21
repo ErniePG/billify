@@ -48,6 +48,7 @@ from app.utils.invoice_verification import (
 )
 
 invoices_bp = Blueprint('invoices', __name__)
+ALLOWED_ITBIS_RATES = {16.0, 18.0}
 
 
 
@@ -196,7 +197,13 @@ class InvoiceValidator:
 
         # Validar stock solo si el producto lo controla
         if product.get('track_stock'):
-            available = product.get('stock', 0)
+            if not float(quantity).is_integer():
+                raise ValueError(
+                    f'Item {item_index + 1}: El producto "{product["name"]}" controla inventario; '
+                    'la cantidad debe ser un numero entero'
+                )
+
+            available = float(product.get('stock') or 0)
             if available < quantity:
                 raise ValueError(
                     f'Insufficient stock for "{product["name"]}". '
@@ -856,6 +863,7 @@ class InvoiceService:
             raise ValueError('retention_rate must be between 0 and 100')
 
         processed_items = []
+        stock_warnings = []
         for i, item in enumerate(items_input):
             if not item.get('product_id'):
                 raise ValueError(f'Item {i + 1}: product_id is required')
@@ -880,8 +888,29 @@ class InvoiceService:
 
             product = self.validator.validate_product(product_id, company_id, branch_id, quantity, i)
             product_tax_rate = float(product.get('tax_rate', company_settings.get('tax_rate', 18)) or company_settings.get('tax_rate', 18))
+            if product.get('has_tax', True) and product_tax_rate not in ALLOWED_ITBIS_RATES:
+                raise ValueError(f'Item {i + 1}: tax_rate must be 16 or 18')
             unit_price = convert_from_base(product['price'], invoice_currency, base_currency, exchange_rates)
             is_tax_exempt = customer_tax_exempt and bool(product.get('has_tax', True))
+            if product.get('track_stock'):
+                current_stock = float(product.get('stock') or 0)
+                remaining_stock = current_stock - quantity
+                min_stock = float(product.get('min_stock') or 0)
+                if remaining_stock <= 0:
+                    stock_warnings.append({
+                        'code': 'stock_depleted_after_invoice',
+                        'level': 'warning',
+                        'message': f'El producto "{product["name"]}" quedara agotado con esta factura.',
+                    })
+                elif min_stock > 0 and current_stock > min_stock and remaining_stock < min_stock:
+                    stock_warnings.append({
+                        'code': 'low_stock_after_invoice',
+                        'level': 'warning',
+                        'message': (
+                            f'El producto "{product["name"]}" quedara por debajo del minimo: '
+                            f'{remaining_stock:g} disponible, minimo {min_stock:g}.'
+                        ),
+                    })
 
             totals = self.calculator.calculate_item(
                 quantity=quantity,
@@ -980,6 +1009,7 @@ class InvoiceService:
                 'level': 'info',
                 'message': f'Se aplicara una equivalencia de {base_currency} {float(exchange_rate):,.4f} por cada 1 {invoice_currency}.',
             })
+        warnings.extend(stock_warnings)
 
         return {
             'company_id': company_id,

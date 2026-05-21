@@ -169,7 +169,8 @@ class Product(BaseModel):
             1 for p in data
             if p.get('type') == 'producto'
             and p.get('track_stock')
-            and p.get('stock', 0) < 10
+            and float(p.get('min_stock') or 0) > 0
+            and float(p.get('stock') or 0) <= float(p.get('min_stock') or 0)
         )
 
         return {

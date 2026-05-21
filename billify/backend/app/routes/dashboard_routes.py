@@ -135,7 +135,7 @@ class DashboardController:
 
         products_result = (
             self.supabase.table('products')
-            .select('id, type, price, stock, min_stock')
+            .select('id, type, price, stock, min_stock, track_stock')
             .eq('company_id', company_id)
             .eq('is_active', True)
             .execute()
@@ -169,7 +169,15 @@ class DashboardController:
                 'physical_products': sum(1 for product in products if product.get('type') == 'producto'),
                 'services': sum(1 for product in products if product.get('type') == 'servicio'),
                 'inventory_value': float(sum((_to_decimal(product.get('price')) * _to_decimal(product.get('stock'))) for product in products if product.get('type') == 'producto')),
-                'low_stock': sum(1 for product in products if product.get('type') == 'producto' and float(product.get('stock') or 0) <= max(int(product.get('min_stock') or 0), 0)),
+                'low_stock': sum(
+                    1 for product in products
+                    if (
+                        product.get('type') == 'producto'
+                        and product.get('track_stock')
+                        and float(product.get('min_stock') or 0) > 0
+                        and float(product.get('stock') or 0) <= float(product.get('min_stock') or 0)
+                    )
+                ),
             },
             'payments': {
                 'total_payments': len(payments),

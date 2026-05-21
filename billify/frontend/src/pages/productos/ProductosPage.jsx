@@ -16,9 +16,11 @@ import { extractImageFileFromInput } from '../../utils/fileUploads'
 import { sanitizeApiErrorMessage } from '../../utils/apiErrors'
 import { formatBranchName, formatCurrency } from '../../utils/formatters'
 import { getMoneyValidationMessage, MAX_MONEY_VALUE } from '../../utils/validators'
+import { ITBIS_RATE_OPTIONS, normalizeItbisRate } from '../../utils/taxOptions'
 
 const EMPTY_PRODUCTS = []
 const EMPTY_CATEGORIES = []
+const EMPTY_UNITS = []
 const EMPTY_BRANCHES = []
 const EMPTY_PRODUCT_STATS = {
   total: 0,
@@ -31,12 +33,16 @@ const EMPTY_CATEGORY_FORM = {
   name: '',
   description: '',
 }
+const EMPTY_UNIT_FORM = {
+  name: '',
+  description: '',
+}
 
 const buildEmptyForm = (defaultTaxRate = 18) => ({
   branch_id: '',
   code: '', name: '', description: '', category_id: '',
   type: 'producto', price: '', cost: '',
-  has_tax: true, tax_rate: defaultTaxRate,
+  has_tax: true, tax_rate: normalizeItbisRate(defaultTaxRate),
   unit_of_measure: 'unidad',
   stock: 0, min_stock: 0, track_stock: false, image_url: ''
 })
@@ -58,11 +64,14 @@ export default function ProductosPage() {
   const [categoryForm, setCategoryForm] = useState(EMPTY_CATEGORY_FORM)
   const [categoryEditing, setCategoryEditing] = useState(null)
   const [submittingCategory, setSubmittingCategory] = useState(false)
+  const [unitForm, setUnitForm] = useState(EMPTY_UNIT_FORM)
+  const [unitEditing, setUnitEditing] = useState(null)
+  const [submittingUnit, setSubmittingUnit] = useState(false)
 
   // FormData con los nuevos nombres de columna
   const { companySettings } = useCompanySettings(empresaSeleccionada)
   const currency = companySettings.currency
-  const defaultTaxRate = companySettings.tax_rate || 18
+  const defaultTaxRate = normalizeItbisRate(companySettings.tax_rate || 18)
   const [formData, setFormData] = useState(buildEmptyForm())
   const canManageProducts = can('manage_products')
   const {
@@ -73,6 +82,7 @@ export default function ProductosPage() {
   } = useProductsWorkspaceQuery(empresaSeleccionada)
   const productos = productsWorkspace?.products ?? EMPTY_PRODUCTS
   const categorias = productsWorkspace?.categories ?? EMPTY_CATEGORIES
+  const unidades = productsWorkspace?.units ?? EMPTY_UNITS
   const sucursales = productsWorkspace?.branches ?? EMPTY_BRANCHES
   const predefinedCategories = useMemo(
     () => categorias.filter((categoria) => !categoria.company_id),
@@ -82,6 +92,27 @@ export default function ProductosPage() {
     () => categorias.filter((categoria) => categoria.company_id),
     [categorias]
   )
+  const predefinedUnits = useMemo(
+    () => unidades.filter((unit) => !unit.company_id),
+    [unidades]
+  )
+  const customUnits = useMemo(
+    () => unidades.filter((unit) => unit.company_id),
+    [unidades]
+  )
+  const unitOptions = useMemo(() => {
+    const options = unidades.map((unit) => ({
+      value: unit.code,
+      label: unit.name,
+    }))
+    if (formData.unit_of_measure && !options.some((option) => option.value === formData.unit_of_measure)) {
+      options.push({
+        value: formData.unit_of_measure,
+        label: formData.unit_of_measure,
+      })
+    }
+    return options
+  }, [formData.unit_of_measure, unidades])
 
   useEffect(() => {
     if (!error) return
@@ -107,6 +138,7 @@ export default function ProductosPage() {
 
   useEffect(() => {
     resetCategoryForm()
+    resetUnitForm()
   }, [empresaSeleccionada])
 
   const abrirModal = (producto = null) => {
@@ -125,7 +157,7 @@ export default function ProductosPage() {
         price: producto.price || '',
         cost: producto.cost || '',
         has_tax: producto.has_tax !== false,
-        tax_rate: producto.tax_rate || defaultTaxRate,
+        tax_rate: normalizeItbisRate(producto.tax_rate || defaultTaxRate, defaultTaxRate),
         unit_of_measure: producto.unit_of_measure || 'unidad',
         stock: producto.stock || 0,
         min_stock: producto.min_stock || 0,
@@ -241,6 +273,87 @@ export default function ProductosPage() {
     }
   }
 
+  const resetUnitForm = () => {
+    setUnitForm(EMPTY_UNIT_FORM)
+    setUnitEditing(null)
+  }
+
+  const handleUnitFormChange = (event) => {
+    const { name, value } = event.target
+    setUnitForm((current) => ({
+      ...current,
+      [name]: value,
+    }))
+  }
+
+  const handleSubmitUnit = async (event) => {
+    event.preventDefault()
+    if (!empresaSeleccionada) {
+      toast.error('Selecciona una empresa primero')
+      return
+    }
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede gestionar unidades en esta empresa')
+      return
+    }
+    if (!unitForm.name.trim()) {
+      toast.error('Escribe el nombre de la unidad')
+      return
+    }
+
+    setSubmittingUnit(true)
+    try {
+      const payload = {
+        company_id: empresaSeleccionada,
+        name: unitForm.name.trim(),
+        description: unitForm.description.trim(),
+      }
+      const result = unitEditing
+        ? await productosApi.updateUnit(unitEditing.id, payload)
+        : await productosApi.createUnit(payload)
+
+      if (!result.success) throw new Error(result.error)
+
+      toast.success(unitEditing ? 'Unidad actualizada' : 'Unidad creada')
+      resetUnitForm()
+      await invalidateProductWorkspace(queryClient, empresaSeleccionada)
+    } catch (error) {
+      toast.error(sanitizeApiErrorMessage(error.message) || 'Error al guardar unidad')
+    } finally {
+      setSubmittingUnit(false)
+    }
+  }
+
+  const handleEditUnit = (unit) => {
+    setUnitEditing(unit)
+    setUnitForm({
+      name: unit.name || '',
+      description: unit.description || '',
+    })
+  }
+
+  const handleDeleteUnit = async (unit) => {
+    if (!canManageProducts) {
+      toast.error('Tu rol actual no puede eliminar unidades en esta empresa')
+      return
+    }
+    if (!confirm('Seguro de eliminar esta unidad?')) return
+
+    setSubmittingUnit(true)
+    try {
+      const result = await productosApi.deleteUnit(unit.id)
+      if (!result.success) throw new Error(result.error)
+
+      if (unitEditing?.id === unit.id) resetUnitForm()
+      toast.success('Unidad eliminada')
+      await invalidateProductWorkspace(queryClient, empresaSeleccionada)
+    } catch (error) {
+      toast.error(sanitizeApiErrorMessage(error.message) || 'Error al eliminar unidad')
+    } finally {
+      setSubmittingUnit(false)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!canManageProducts) {
@@ -272,19 +385,24 @@ export default function ProductosPage() {
       return
     }
 
-    if (formData.track_stock) {
-      const stockActual = Number(formData.stock || 0)
-      const stockMinimo = Number(formData.min_stock || 0)
+    const priceValue = Number(formData.price || 0)
+    const costValue = Number(formData.cost || 0)
+    if (costValue > priceValue) {
+      toast.error('No puedes registrar un producto con costo mayor que el precio')
+      return
+    }
 
-      if (!Number.isFinite(stockActual) || !Number.isFinite(stockMinimo)) {
-        toast.error('El stock debe ser un numero valido')
-        return
-      }
+    const stockActual = Number(formData.stock || 0)
+    const stockMinimo = Number(formData.min_stock || 0)
 
-      if (stockActual > stockMinimo) {
-        toast.error('El stock actual no puede superar el stock minimo')
-        return
-      }
+    if (!Number.isFinite(stockActual) || !Number.isFinite(stockMinimo)) {
+      toast.error('El stock debe ser un numero valido')
+      return
+    }
+
+    if (stockActual < 0 || stockMinimo < 0) {
+      toast.error('El stock no puede ser negativo')
+      return
     }
 
     setSubmittingProduct(true)
@@ -293,6 +411,7 @@ export default function ProductosPage() {
         ...formData,
         company_id: empresaSeleccionada,
         branch_id: Number(formData.branch_id),
+        tax_rate: formData.has_tax ? normalizeItbisRate(formData.tax_rate, defaultTaxRate) : defaultTaxRate,
       }
       const result = productoEditando
         ? await productosApi.update(productoEditando.id, body)
@@ -583,6 +702,112 @@ export default function ProductosPage() {
               </div>
             </div>
           </div>
+
+          <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Unidades de medida</p>
+              <h2 className="mt-2 text-xl font-bold text-dark-DEFAULT">Medidas del catalogo</h2>
+              <p className="mt-2 text-sm leading-6 text-dark-light">
+                Puedes mantener las unidades base y agregar las que use esta empresa para vender productos o servicios.
+              </p>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                {predefinedUnits.slice(0, 6).map((unit) => (
+                  <span key={unit.id} className="rounded-full border border-secondary-300 bg-secondary-50 px-3 py-1 text-xs font-bold text-dark-light">
+                    {unit.name}
+                  </span>
+                ))}
+                {predefinedUnits.length > 6 ? (
+                  <span className="rounded-full border border-secondary-300 px-3 py-1 text-xs font-bold text-dark-light">
+                    +{predefinedUnits.length - 6}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-primary-500/15 bg-primary-50/60 p-4">
+              <form onSubmit={handleSubmitUnit} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <input
+                  type="text"
+                  name="name"
+                  value={unitForm.name}
+                  onChange={handleUnitFormChange}
+                  placeholder="Nombre de unidad"
+                  disabled={!canManageProducts || submittingUnit}
+                  className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100"
+                />
+                <input
+                  type="text"
+                  name="description"
+                  value={unitForm.description}
+                  onChange={handleUnitFormChange}
+                  placeholder="Descripcion"
+                  disabled={!canManageProducts || submittingUnit}
+                  className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:bg-secondary-100"
+                />
+                <div className="flex gap-2">
+                  {unitEditing ? (
+                    <button
+                      type="button"
+                      onClick={resetUnitForm}
+                      disabled={submittingUnit}
+                      className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-secondary-300 text-dark-light transition hover:border-primary-500 hover:text-dark-DEFAULT disabled:cursor-not-allowed disabled:opacity-50"
+                      title="Cancelar edicion"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    disabled={!canManageProducts || submittingUnit}
+                    className="inline-flex h-12 items-center gap-2 rounded-xl bg-primary-500 px-4 font-bold text-dark-DEFAULT transition hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {submittingUnit ? <Loader2 className="h-5 w-5 animate-spin" /> : unitEditing ? <Save className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+                    <span>{unitEditing ? 'Guardar' : 'Agregar'}</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="mt-4 space-y-2">
+                {customUnits.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-primary-500/25 bg-white px-4 py-3 text-sm font-semibold text-dark-light">
+                    Esta empresa todavia no tiene unidades propias.
+                  </p>
+                ) : (
+                  customUnits.map((unit) => (
+                    <div key={unit.id} className="flex flex-col gap-3 rounded-xl border border-primary-500/15 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="font-bold text-dark-DEFAULT">{unit.name}</p>
+                        {unit.description ? <p className="text-sm text-dark-light">{unit.description}</p> : null}
+                      </div>
+                      {canManageProducts ? (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleEditUnit(unit)}
+                            disabled={submittingUnit}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-accent-light text-dark-DEFAULT transition hover:bg-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+                            title="Editar unidad"
+                          >
+                            <Edit className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUnit(unit)}
+                            disabled={submittingUnit}
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-red-500 text-white transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                            title="Eliminar unidad"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       ) : null}
 
@@ -801,31 +1026,28 @@ export default function ProductosPage() {
                   {/* unit_of_measure en lugar de unidad_medida */}
                   <select name="unit_of_measure" value={formData.unit_of_measure} onChange={onChange}
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500">
-                    <option value="unidad">Unidad</option>
-                    <option value="caja">Caja</option>
-                    <option value="kg">Kilogramo</option>
-                    <option value="lb">Libra</option>
-                    <option value="metro">Metro</option>
-                    <option value="litro">Litro</option>
-                    <option value="hora">Hora</option>
-                    <option value="servicio">Servicio</option>
+                    {unitOptions.map((unit) => (
+                      <option key={unit.value} value={unit.value}>
+                        {unit.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <FieldLabel help={FIELD_HELP.price} className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</FieldLabel>
-                  {/* price en lugar de precio */}
-                  <input type="number" name="price" value={formData.price} onChange={onChange}
-                    step="0.01" min="0" max={MAX_MONEY_VALUE} required
-                    className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
-                </div>
-                <div>
                   <FieldLabel help={FIELD_HELP.cost} className="block text-sm font-semibold text-dark-light mb-2">Costo ({currency})</FieldLabel>
                   {/* cost en lugar de costo */}
                   <input type="number" name="cost" value={formData.cost} onChange={onChange}
                     step="0.01" min="0" max={MAX_MONEY_VALUE}
+                    className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                </div>
+                <div>
+                  <FieldLabel help={FIELD_HELP.price} className="block text-sm font-semibold text-dark-light mb-2">Precio ({currency}) *</FieldLabel>
+                  {/* price en lugar de precio */}
+                  <input type="number" name="price" value={formData.price} onChange={onChange}
+                    step="0.01" min="0" max={MAX_MONEY_VALUE} required
                     className="w-full px-4 py-3 border-2 border-secondary-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500" />
                 </div>
               </div>
@@ -848,10 +1070,18 @@ export default function ProductosPage() {
                 {formData.has_tax && (
                   <div className="flex items-center space-x-2">
                     <FieldLabel help={FIELD_HELP.taxRate} className="text-sm font-semibold text-dark-light">Tasa:</FieldLabel>
-                    <input type="number" name="tax_rate" value={formData.tax_rate} onChange={onChange}
-                      step="0.01" min="0" max="100"
-                      className="w-20 px-2 py-1 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 text-center" />
-                    <span className="text-sm text-dark-light">%</span>
+                    <select
+                      name="tax_rate"
+                      value={normalizeItbisRate(formData.tax_rate, defaultTaxRate)}
+                      onChange={onChange}
+                      className="w-24 px-2 py-1 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500 text-center"
+                    >
+                      {ITBIS_RATE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
               </div>

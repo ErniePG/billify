@@ -37,6 +37,7 @@ import {
   normalizeCompanySettings,
   persistCompanySettings,
 } from '../../utils/companySettings'
+import { ITBIS_RATE_OPTIONS, normalizeItbisRate } from '../../utils/taxOptions'
 import { getEmailValidationMessage } from '../../utils/validators'
 import {
   ALL_COMPANY_ROLES,
@@ -876,7 +877,13 @@ export default function ConfiguracionPage() {
               </div>
               <div>
                 <label className="mb-2 block text-sm font-semibold text-dark-light">Tasa ITBIS por defecto</label>
-                <input type="number" min="0" max="100" step="0.01" value={companySettings.tax_rate} onChange={(event) => updateCompanySettingField('tax_rate', event.target.value)} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500" />
+                <select value={normalizeItbisRate(companySettings.tax_rate)} onChange={(event) => updateCompanySettingField('tax_rate', Number(event.target.value))} className="w-full rounded-xl border-2 border-secondary-300 px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary-500">
+                  {ITBIS_RATE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="mb-2 block text-sm font-semibold text-dark-light">Dias de credito por defecto</label>

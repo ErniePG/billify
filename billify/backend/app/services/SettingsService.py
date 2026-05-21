@@ -29,6 +29,7 @@ from app.utils.invoice_terms import InvoiceOverduePolicies, normalize_overdue_po
 from app.utils.validators import EMAIL_VALIDATION_MESSAGE, validate_email as validate_email_address
 
 STRIPE_DESCRIPTOR_PATTERN = re.compile(r'[^A-Za-z0-9 .-]+')
+ALLOWED_ITBIS_RATES = {16.0, 18.0}
 
 
 def _is_missing_relation(error: Exception, relation_name: str) -> bool:
@@ -209,8 +210,8 @@ class SettingsService:
 
         if 'tax_rate' in validated:
             tax_rate = float(validated['tax_rate'])
-            if tax_rate < 0 or tax_rate > 100:
-                raise ValueError('tax_rate must be between 0 and 100')
+            if tax_rate not in ALLOWED_ITBIS_RATES:
+                raise ValueError('tax_rate must be 16 or 18')
             validated['tax_rate'] = round(tax_rate, 2)
 
         if 'default_retention_rate' in validated:

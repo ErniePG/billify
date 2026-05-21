@@ -30,6 +30,7 @@ import {
   OVERDUE_POLICY_OPTIONS,
   PAYMENT_TERM_PRESET_OPTIONS,
 } from '../../utils/invoiceTerms'
+import { normalizeItbisRate } from '../../utils/taxOptions'
 
 const EMPTY_CLIENTES = []
 const EMPTY_PRODUCTOS = []
@@ -89,6 +90,46 @@ const convertPriceFromBase = (amount, invoiceCurrency, companySettings) => {
   return Number(amount || 0) / rate
 }
 
+const parseQuantityValue = (value) => Number(String(value ?? '').replace(',', '.'))
+
+const getQuantityValidationMessage = (producto, quantity) => {
+  const qty = parseQuantityValue(quantity)
+
+  if (!Number.isFinite(qty) || qty <= 0) {
+    return 'La cantidad debe ser mayor a 0'
+  }
+
+  if (producto?.track_stock && !Number.isInteger(qty)) {
+    return `${producto.name} controla inventario; usa cantidades enteras.`
+  }
+
+  return ''
+}
+
+const getQuantityInputStep = (producto) => (producto?.track_stock ? '1' : '0.01')
+const getQuantityInputMin = (producto) => (producto?.track_stock ? '1' : '0.01')
+
+const getStockWarningMessage = (producto, quantity, previousQuantity = 0) => {
+  if (!producto?.track_stock) return ''
+
+  const available = Number(producto.stock || 0)
+  const minStock = Number(producto.min_stock || 0)
+  const requested = Number(quantity || 0)
+  const previousRequested = Number(previousQuantity || 0)
+  const previousRemaining = available - previousRequested
+  const remaining = available - requested
+
+  if (remaining <= 0) {
+    return `${producto.name} quedara agotado con esta factura.`
+  }
+
+  if (minStock > 0 && previousRemaining > minStock && remaining < minStock) {
+    return `${producto.name} quedara por debajo del minimo: ${remaining} disponible, minimo ${minStock}.`
+  }
+
+  return ''
+}
+
 export default function FacturaModal({ factura, empresaId, modo = 'crear', onClose, onSuccess }) {
   const queryClient = useQueryClient()
   const { can } = useCompanyScope()
@@ -98,7 +139,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   const [creditNoteForm, setCreditNoteForm] = useState(buildCreditNoteForm())
   const { companySettings } = useCompanySettings(empresaId, { enabled: Boolean(empresaId) })
   const companyCurrency = companySettings.currency || 'RD$'
-  const defaultTaxRate = companySettings.tax_rate || 18
+  const defaultTaxRate = normalizeItbisRate(companySettings.tax_rate || 18)
   const {
     data: invoiceCatalogs,
     isLoading: loadingData,
@@ -250,6 +291,12 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
           nextForm.retention_rate = Number(
             customer.retention_rate ?? companySettings.default_retention_rate ?? 0
           )
+          const customerPaymentDays = normalizePaymentTermsDays(
+            customer.credit_days,
+            companySettings.payment_terms_days ?? prev.payment_terms_days
+          )
+          nextForm.payment_terms_days = customerPaymentDays
+          nextForm.due_date = calcDueDate(prev.issue_date, customerPaymentDays)
           nextForm.items = (prev.items || []).map((item) => {
             const subtotal = parseFloat(item.subtotal || 0)
             const taxAmount = item.has_tax && !nextTaxExempt
@@ -325,13 +372,16 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
   const agregarItem = () => {
     if (!itemTemp.product_id) { toast.error('Selecciona un producto'); return }
-    if (itemTemp.quantity <= 0) { toast.error('La cantidad debe ser mayor a 0'); return }
 
     const producto = productosSucursal.find(p => p.id === parseInt(itemTemp.product_id))
     if (!producto) { toast.error('Producto no encontrado'); return }
 
+    const qty = parseQuantityValue(itemTemp.quantity)
+    const quantityError = getQuantityValidationMessage(producto, qty)
+    if (quantityError) { toast.error(quantityError); return }
+
     // track_stock en lugar de controla_stock
-    if (producto.track_stock && producto.stock < itemTemp.quantity) {
+    if (producto.track_stock && producto.stock < qty) {
       toast.error(`Stock insuficiente. Disponible: ${producto.stock}`); return
     }
 
@@ -341,7 +391,6 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     }
 
     // Calcular totales — price en lugar de precio, has_tax/tax_rate en lugar de itbis/tasa_itbis
-    const qty = parseFloat(itemTemp.quantity)
     const unitPrice = convertPriceFromBase(producto.price, formData.currency, companySettings)
     const discPct = parseFloat(itemTemp.discount_percent || 0)
 
@@ -352,7 +401,7 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
     let taxAmount = 0
     const isTaxExempt = customerTaxExempt
     if (producto.has_tax && !isTaxExempt) {
-      const taxRate = parseFloat(producto.tax_rate || defaultTaxRate)
+      const taxRate = normalizeItbisRate(producto.tax_rate || defaultTaxRate, defaultTaxRate)
       taxAmount = subtotal * (taxRate / 100)
     }
     const total = subtotal + taxAmount
@@ -368,15 +417,20 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       discount_amount: discountAmount,
       has_tax: producto.has_tax,
       is_tax_exempt: isTaxExempt,
-      tax_rate: producto.tax_rate || defaultTaxRate,
+      tax_rate: normalizeItbisRate(producto.tax_rate || defaultTaxRate, defaultTaxRate),
       tax_amount: taxAmount,
       subtotal: subtotal,
-      total: total
+      total: total,
+      track_stock: producto.track_stock,
+      stock: producto.stock,
+      min_stock: producto.min_stock,
     }
 
     setFormData(prev => ({ ...prev, items: [...prev.items, nuevoItem] }))
     setItemTemp({ product_id: '', quantity: 1, discount_percent: 0 })
     setSearchProducto('')
+    const stockWarning = getStockWarningMessage(producto, qty)
+    if (stockWarning) toast(stockWarning)
     toast.success('Producto agregado')
   }
 
@@ -385,11 +439,22 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
   }
 
   const actualizarCantidadItem = (index, nuevaCantidad) => {
-    if (nuevaCantidad <= 0) return
     const items = [...formData.items]
     const item = items[index]
+    const product = productosSucursal.find((producto) => producto.id === item.product_id) || item
 
-    const qty = parseFloat(nuevaCantidad)
+    const qty = parseQuantityValue(nuevaCantidad)
+    const quantityError = getQuantityValidationMessage(product, qty)
+    if (quantityError) {
+      toast.error(quantityError)
+      return
+    }
+
+    if (product.track_stock && Number(product.stock || 0) < qty) {
+      toast.error(`Stock insuficiente. Disponible: ${product.stock}`)
+      return
+    }
+
     const gross = qty * parseFloat(item.unit_price)
     const discountAmount = gross * (parseFloat(item.discount_percent || 0) / 100)
     const subtotal = gross - discountAmount
@@ -400,6 +465,8 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
 
     items[index] = { ...item, quantity: qty, discount_amount: discountAmount, subtotal, tax_amount: taxAmount, total }
     setFormData(prev => ({ ...prev, items }))
+    const stockWarning = getStockWarningMessage(product, qty, item.quantity)
+    if (stockWarning) toast(stockWarning)
   }
 
   const calcularTotales = () => {
@@ -613,6 +680,11 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
       .slice(0, 8)
   }, [productosDisponibles, searchProducto])
 
+  const productoSeleccionadoTemp = useMemo(
+    () => productosSucursal.find((producto) => producto.id === Number(itemTemp.product_id)) || null,
+    [itemTemp.product_id, productosSucursal]
+  )
+
   const originalTotal = Number(currentFactura?.original_total ?? currentFactura?.total ?? 0)
   const creditNotesTotal = Number(currentFactura?.credit_notes_total ?? 0)
   const debitNotesTotal = Number(currentFactura?.debit_notes_total ?? 0)
@@ -759,6 +831,30 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                     />
                   </div>
                 </div>
+
+                {modo === 'crear' && selectedCustomer ? (
+                  <div className="rounded-xl border border-primary-500/20 bg-primary-50 px-4 py-3">
+                    <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-700">Datos del cliente aplicados</p>
+                    <div className="mt-3 grid gap-3 text-sm text-dark-light sm:grid-cols-2 lg:grid-cols-4">
+                      <p>
+                        <span className="font-bold text-dark-DEFAULT">Correo:</span>{' '}
+                        {selectedCustomer.email || 'Sin correo'}
+                      </p>
+                      <p>
+                        <span className="font-bold text-dark-DEFAULT">Moneda:</span>{' '}
+                        {selectedCustomer.preferred_currency || companyCurrency}
+                      </p>
+                      <p>
+                        <span className="font-bold text-dark-DEFAULT">Retencion:</span>{' '}
+                        {Number(selectedCustomer.retention_rate || 0).toFixed(2)}%
+                      </p>
+                      <p>
+                        <span className="font-bold text-dark-DEFAULT">Credito:</span>{' '}
+                        {Number(selectedCustomer.credit_days || 0)} dias
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -912,7 +1008,9 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                           Cantidad <span className="text-red-500">*</span>
                         </FieldLabel>
                         <input type="number" name="quantity" value={itemTemp.quantity}
-                          onChange={handleItemTempChange} min="0.01" step="0.01"
+                          onChange={handleItemTempChange}
+                          min={getQuantityInputMin(productoSeleccionadoTemp)}
+                          step={getQuantityInputStep(productoSeleccionadoTemp)}
                           className="w-full px-4 py-2 border-2 border-secondary-300 rounded-lg focus:outline-none focus:border-primary-500" />
                       </div>
 
@@ -974,7 +1072,8 @@ export default function FacturaModal({ factura, empresaId, modo = 'crear', onClo
                                   // quantity en lugar de cantidad
                                   <input type="number" value={item.quantity}
                                     onChange={(e) => actualizarCantidadItem(index, e.target.value)}
-                                    min="0.01" step="0.01"
+                                    min={getQuantityInputMin(item)}
+                                    step={getQuantityInputStep(item)}
                                     className="w-20 px-2 py-1 border-2 border-secondary-300 rounded text-center focus:outline-none focus:border-primary-500" />
                                 ) : (
                                   <span className="font-semibold">{parseFloat(item.quantity).toFixed(2)}</span>

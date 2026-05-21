@@ -204,6 +204,7 @@ export const useProductsWorkspaceQuery = (companyId) => {
     placeholderData: withPreviousCompanyPlaceholder(normalizedCompanyId, {
       products: [],
       categories: [],
+      units: [],
       branches: [],
       stats: {
         total: 0,
@@ -215,9 +216,10 @@ export const useProductsWorkspaceQuery = (companyId) => {
     }),
     staleTime: 10 * 60 * 1000,
     queryFn: async () => {
-      const [productsResult, categoriesResult, statsResult, branchesResult] = await Promise.all([
+      const [productsResult, categoriesResult, unitsResult, statsResult, branchesResult] = await Promise.all([
         productosApi.getAll(normalizedCompanyId),
         productosApi.getCategories(normalizedCompanyId),
+        productosApi.getUnits(normalizedCompanyId),
         productosApi.getStats(normalizedCompanyId),
         sucursalesApi.getByCompany(normalizedCompanyId),
       ])
@@ -227,6 +229,7 @@ export const useProductsWorkspaceQuery = (companyId) => {
       return {
         products: ensureSuccess(productsResult, 'Error al cargar productos').data || [],
         categories: ensureSuccess(categoriesResult, 'Error al cargar categorías').data || [],
+        units: ensureSuccess(unitsResult, 'Error al cargar unidades').data || [],
         branches: ensureSuccess(branchesResult, 'Error al cargar sucursales').data || [],
         stats: {
           total: stats.total_products || 0,

@@ -263,6 +263,29 @@ export const productosApi = {
       headers: getHeaders()
     }),
 
+  getUnits: (companyId) =>
+    apiFetch(`${API_URL}/product-units?company_id=${companyId}`, { headers: getHeaders() }),
+
+  createUnit: (data) =>
+    apiFetch(`${API_URL}/product-units`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  updateUnit: (id, data) =>
+    apiFetch(`${API_URL}/product-units/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(data)
+    }),
+
+  deleteUnit: (id) =>
+    apiFetch(`${API_URL}/product-units/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders()
+    }),
+
   /** Sube imagen de producto al bucket 'productos' */
   uploadImage: (file) => {
     const formData = new FormData()

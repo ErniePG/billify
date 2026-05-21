@@ -5,7 +5,10 @@ Refactorizado a inglés — arquitectura POO
 
 from flask import Blueprint, request, jsonify
 import os
+import re
+import unicodedata
 import uuid
+from postgrest.exceptions import APIError
 from app.core.supabase import get_supabase_client
 from app.middleware.permissions_middleware import token_required
 from app.utils.company_permissions import CompanyPermissionService
@@ -13,6 +16,38 @@ from app.utils.safe_logging import log_exception
 from app.utils.validators import MAX_MONEY_VALUE, validate_money, validate_price, validate_tax_rate
 
 products_bp = Blueprint('products', __name__)
+ALLOWED_ITBIS_RATES = {16.0, 18.0}
+DEFAULT_UNITS = [
+    {'id': -1, 'company_id': None, 'code': 'unidad', 'name': 'Unidad', 'description': 'Unidad individual', 'is_active': True},
+    {'id': -2, 'company_id': None, 'code': 'caja', 'name': 'Caja', 'description': 'Caja o empaque', 'is_active': True},
+    {'id': -3, 'company_id': None, 'code': 'kg', 'name': 'Kilogramo', 'description': 'Peso en kilogramos', 'is_active': True},
+    {'id': -4, 'company_id': None, 'code': 'lb', 'name': 'Libra', 'description': 'Peso en libras', 'is_active': True},
+    {'id': -5, 'company_id': None, 'code': 'metro', 'name': 'Metro', 'description': 'Longitud en metros', 'is_active': True},
+    {'id': -6, 'company_id': None, 'code': 'litro', 'name': 'Litro', 'description': 'Volumen en litros', 'is_active': True},
+    {'id': -7, 'company_id': None, 'code': 'hora', 'name': 'Hora', 'description': 'Tiempo facturado por hora', 'is_active': True},
+    {'id': -8, 'company_id': None, 'code': 'servicio', 'name': 'Servicio', 'description': 'Servicio prestado', 'is_active': True},
+]
+
+
+def _is_missing_product_units_table(error):
+    message = str(error).lower()
+    return 'product_units' in message and ('does not exist' in message or 'schema cache' in message or 'relation' in message)
+
+
+def _slugify_unit_code(value):
+    normalized = unicodedata.normalize('NFKD', str(value or '').strip())
+    ascii_value = normalized.encode('ascii', 'ignore').decode('ascii')
+    slug = re.sub(r'[^a-z0-9]+', '_', ascii_value.lower()).strip('_')
+    return (slug or 'unidad')[:50]
+
+
+def _validate_allowed_tax_rate(value):
+    try:
+        numeric_value = float(value)
+    except (TypeError, ValueError):
+        return False
+
+    return numeric_value in ALLOWED_ITBIS_RATES
 
 
 # ============================================================
@@ -113,7 +148,7 @@ class ProductModel:
     def get_stats(self, company_id, branch_id=None):
         """Retorna estadísticas de productos de una empresa."""
         result = self.supabase.table('products') \
-            .select('id, branch_id, price, cost, stock, min_stock, type') \
+            .select('id, branch_id, price, cost, stock, min_stock, track_stock, type') \
             .eq('company_id', company_id) \
             .eq('is_active', True) \
             .execute()
@@ -134,7 +169,12 @@ class ProductModel:
         # Productos con stock bajo (menos de 10 unidades)
         low_stock = sum(
             1 for p in data
-            if p.get('type') == 'producto' and p.get('stock', 0) <= max(int(p.get('min_stock') or 0), 0)
+            if (
+                p.get('type') == 'producto'
+                and p.get('track_stock')
+                and float(p.get('min_stock') or 0) > 0
+                and float(p.get('stock') or 0) <= float(p.get('min_stock') or 0)
+            )
         )
 
         return {
@@ -208,6 +248,74 @@ class ProductModel:
                 return True
 
         return False
+
+    def get_units_for_company(self, company_id):
+        """Retorna unidades globales y unidades propias de la empresa."""
+        try:
+            result = self.supabase.table('product_units') \
+                .select('*') \
+                .eq('is_active', True) \
+                .or_(f'company_id.is.null,company_id.eq.{company_id}') \
+                .order('name') \
+                .execute()
+            return result.data or []
+        except APIError as error:
+            if _is_missing_product_units_table(error):
+                return DEFAULT_UNITS
+            raise
+
+    def get_unit_by_id(self, unit_id):
+        """Retorna una unidad por ID."""
+        result = self.supabase.table('product_units') \
+            .select('*') \
+            .eq('id', unit_id) \
+            .single() \
+            .execute()
+        return result.data
+
+    def create_unit(self, data):
+        """Crea una unidad de medida de empresa."""
+        result = self.supabase.table('product_units') \
+            .insert(data) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def update_unit(self, unit_id, data):
+        """Actualiza una unidad de medida de empresa."""
+        allowed = ['name', 'description', 'is_active']
+        update_data = {key: value for key, value in data.items() if key in allowed}
+        if not update_data:
+            raise ValueError('No valid fields to update')
+
+        result = self.supabase.table('product_units') \
+            .update(update_data) \
+            .eq('id', unit_id) \
+            .execute()
+        return result.data[0] if result.data else None
+
+    def unit_name_exists(self, company_id, name, exclude_unit_id=None):
+        """Valida duplicados contra unidades globales y propias de la empresa."""
+        normalized_name = str(name or '').strip().lower()
+        if not normalized_name:
+            return False
+
+        units = self.get_units_for_company(company_id)
+        for unit in units:
+            if exclude_unit_id is not None and int(unit['id']) == int(exclude_unit_id):
+                continue
+            if str(unit.get('name') or '').strip().lower() == normalized_name:
+                return True
+
+        return False
+
+    def unit_code_exists(self, company_id, code):
+        """Valida duplicados de código contra unidades globales y propias."""
+        normalized_code = str(code or '').strip().lower()
+        if not normalized_code:
+            return False
+
+        units = self.get_units_for_company(company_id)
+        return any(str(unit.get('code') or '').strip().lower() == normalized_code for unit in units)
 
 
 # ============================================================
@@ -344,8 +452,15 @@ class ProductController:
         if not validate_money(data.get('cost', 0)):
             raise ValueError(f'Cost must be between 0 and {MAX_MONEY_VALUE}')
 
-        if not validate_tax_rate(data.get('tax_rate', 18.00)):
-            raise ValueError('Tax rate must be between 0 and 100')
+        if float(data.get('cost') or 0) > float(data.get('price') or 0):
+            raise ValueError('Cost cannot be greater than price')
+
+        if float(data.get('stock') or 0) < 0 or float(data.get('min_stock') or 0) < 0:
+            raise ValueError('Stock values cannot be negative')
+
+        tax_rate = data.get('tax_rate', 18.00)
+        if data.get('has_tax', True) and (not validate_tax_rate(tax_rate) or not _validate_allowed_tax_rate(tax_rate)):
+            raise ValueError('Tax rate must be 16 or 18')
 
         # Verificar código único en la empresa
         if self.model.code_exists(company_id, branch_id, data['code']):
@@ -362,7 +477,7 @@ class ProductController:
             'price': data['price'],
             'cost': data.get('cost', 0),
             'has_tax': data.get('has_tax', True),
-            'tax_rate': data.get('tax_rate', 18.00),
+            'tax_rate': tax_rate if data.get('has_tax', True) else 18.00,
             'unit_of_measure': data.get('unit_of_measure', 'unidad'),
             'stock': data.get('stock', 0),
             'min_stock': data.get('min_stock', 0),
@@ -397,8 +512,20 @@ class ProductController:
         if 'cost' in data and not validate_money(data.get('cost', 0)):
             raise ValueError(f'Cost must be between 0 and {MAX_MONEY_VALUE}')
 
-        if 'tax_rate' in data and not validate_tax_rate(data.get('tax_rate')):
-            raise ValueError('Tax rate must be between 0 and 100')
+        next_price = data.get('price', product.get('price', 0))
+        next_cost = data.get('cost', product.get('cost', 0))
+        if float(next_cost or 0) > float(next_price or 0):
+            raise ValueError('Cost cannot be greater than price')
+
+        next_stock = data.get('stock', product.get('stock', 0))
+        next_min_stock = data.get('min_stock', product.get('min_stock', 0))
+        if float(next_stock or 0) < 0 or float(next_min_stock or 0) < 0:
+            raise ValueError('Stock values cannot be negative')
+
+        next_has_tax = data.get('has_tax', product.get('has_tax', True))
+        next_tax_rate = data.get('tax_rate', product.get('tax_rate', 18.00))
+        if next_has_tax and (not validate_tax_rate(next_tax_rate) or not _validate_allowed_tax_rate(next_tax_rate)):
+            raise ValueError('Tax rate must be 16 or 18')
 
         return self.model.update(product_id, data)
 
@@ -486,6 +613,69 @@ class ProductController:
 
         self._ensure_write_access(user, category['company_id'])
         return self.model.update_category(category_id, {'is_active': False})
+
+    def list_units(self, user, company_id):
+        """Lista unidades globales y unidades disponibles para una empresa."""
+        self._ensure_read_access(user, company_id)
+        return self.model.get_units_for_company(company_id)
+
+    def create_unit(self, user, data):
+        """Crea una unidad de medida propia de la empresa."""
+        company_id = data.get('company_id')
+        name = str(data.get('name') or '').strip()
+        description = str(data.get('description') or '').strip()
+        code = _slugify_unit_code(name)
+
+        if not company_id:
+            raise ValueError('company_id is required')
+        if not name:
+            raise ValueError('Unit name is required')
+
+        self._ensure_write_access(user, company_id)
+        if self.model.unit_name_exists(company_id, name) or self.model.unit_code_exists(company_id, code):
+            raise ValueError('A unit with this name already exists')
+
+        return self.model.create_unit({
+            'company_id': company_id,
+            'code': code,
+            'name': name,
+            'description': description,
+            'is_active': True,
+        })
+
+    def update_unit(self, user, unit_id, data):
+        """Actualiza una unidad de medida propia de la empresa."""
+        unit = self.model.get_unit_by_id(unit_id)
+        if not unit or not unit.get('is_active', True):
+            raise ValueError('Unit not found')
+        if not unit.get('company_id'):
+            raise ValueError('Default units cannot be edited')
+
+        company_id = unit['company_id']
+        self._ensure_write_access(user, company_id)
+
+        name = str(data.get('name', unit.get('name') or '') or '').strip()
+        description = str(data.get('description', unit.get('description') or '') or '').strip()
+        if not name:
+            raise ValueError('Unit name is required')
+        if self.model.unit_name_exists(company_id, name, exclude_unit_id=unit_id):
+            raise ValueError('A unit with this name already exists')
+
+        return self.model.update_unit(unit_id, {
+            'name': name,
+            'description': description,
+        })
+
+    def delete_unit(self, user, unit_id):
+        """Desactiva una unidad de medida propia de la empresa."""
+        unit = self.model.get_unit_by_id(unit_id)
+        if not unit or not unit.get('is_active', True):
+            raise ValueError('Unit not found')
+        if not unit.get('company_id'):
+            raise ValueError('Default units cannot be deleted')
+
+        self._ensure_write_access(user, unit['company_id'])
+        return self.model.update_unit(unit_id, {'is_active': False})
 
 
 # ============================================================
@@ -706,6 +896,89 @@ def delete_category(category_id):
         return jsonify({'success': False, 'error': str(e)}), 400
     except Exception as e:
         log_exception('Error delete_category', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/product-units', methods=['GET'])
+@token_required
+def list_units():
+    """GET /api/product-units?company_id=X — Lista unidades de medida activas."""
+    try:
+        company_id = request.args.get('company_id', type=int)
+        if not company_id:
+            return jsonify({'success': False, 'error': 'company_id is required'}), 400
+
+        controller = ProductController()
+        units = controller.list_units(request.user, company_id)
+        return jsonify({'success': True, 'data': units}), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except Exception as e:
+        log_exception('Error list_units', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/product-units', methods=['POST'])
+@token_required
+def create_unit():
+    """POST /api/product-units — Crea una unidad de medida de empresa."""
+    try:
+        controller = ProductController()
+        unit = controller.create_unit(request.user, request.get_json() or {})
+        return jsonify({
+            'success': True,
+            'message': 'Unit created successfully',
+            'data': unit,
+        }), 201
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        status = 409 if 'already exists' in str(e) else 400
+        return jsonify({'success': False, 'error': str(e)}), status
+    except Exception as e:
+        log_exception('Error create_unit', e, include_traceback=True)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/product-units/<int:unit_id>', methods=['PUT'])
+@token_required
+def update_unit(unit_id):
+    """PUT /api/product-units/:id — Actualiza una unidad de medida de empresa."""
+    try:
+        controller = ProductController()
+        unit = controller.update_unit(request.user, unit_id, request.get_json() or {})
+        return jsonify({
+            'success': True,
+            'message': 'Unit updated successfully',
+            'data': unit,
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        status = 409 if 'already exists' in str(e) else 400
+        return jsonify({'success': False, 'error': str(e)}), status
+    except Exception as e:
+        log_exception('Error update_unit', e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@products_bp.route('/product-units/<int:unit_id>', methods=['DELETE'])
+@token_required
+def delete_unit(unit_id):
+    """DELETE /api/product-units/:id — Desactiva una unidad de medida de empresa."""
+    try:
+        controller = ProductController()
+        controller.delete_unit(request.user, unit_id)
+        return jsonify({
+            'success': True,
+            'message': 'Unit deactivated successfully',
+        }), 200
+    except PermissionError as e:
+        return jsonify({'success': False, 'error': str(e)}), 403
+    except ValueError as e:
+        return jsonify({'success': False, 'error': str(e)}), 400
+    except Exception as e:
+        log_exception('Error delete_unit', e)
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
